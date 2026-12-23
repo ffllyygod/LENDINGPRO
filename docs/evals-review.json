@@ -254,7 +254,7 @@
       "B": [926000, "servicing"],
       "C": [935000, "dti"]
     },
-    "says": ["close all credit cards"]
+    "says": ["I tested 2 changes", "pay off existing loans"]
   },
   {
     "id": "R21",

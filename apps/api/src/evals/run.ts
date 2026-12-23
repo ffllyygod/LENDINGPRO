@@ -37,8 +37,8 @@ interface EvalCase {
 
 const DOCS = new URL('../../../../docs/', import.meta.url);
 const read = (name: string) => readFileSync(new URL(name, DOCS), 'utf8');
-// Stays under the outbound limit of 15 a minute, so the limiter never affects the score.
-const GAP_MS = 4_200;
+// 12 a minute. The outbound limit is 15, and a reply without a tool call is asked for twice.
+const GAP_MS = 5_000;
 
 function caseInputs(): Map<number, ScenarioInputs> {
   const [header, ...lines] = read('reference.csv')

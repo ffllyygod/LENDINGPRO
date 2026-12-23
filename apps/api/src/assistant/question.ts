@@ -128,7 +128,9 @@ function periodOf(after: string, clause: string): NumberMention['period'] {
   return /^(?:a|y)/.test(word) ? 'year' : 'other';
 }
 
-const directionOf = (clause: string): NumberMention['direction'] => {
+const directionOf = (text: string): NumberMention['direction'] => {
+  // "How much more could they borrow if…" asks about the result, not the change.
+  const clause = text.replace(/\bhow (?:much|many) (?:more|less|higher|lower)\b/gi, '');
   const up = UP.test(clause);
   const down = DOWN.test(clause);
   if (up === down) return null;

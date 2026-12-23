@@ -520,6 +520,13 @@ describe('choices that do not match the question', () => {
     expect(patchOf(test(question, { changes: [change('cardLimits', 'set', 5000)] }))).toBe('change_unclear');
   });
 
+  it('does not read "how much more" as an increase', () => {
+    const question = 'How much more can the client borrow if card limits go to $5,000?';
+    expect(patchOf(test(question, { changes: [change('cardLimits', 'set', 5000)] }))).toEqual({
+      cardLimits: '5000',
+    });
+  });
+
   it('questions an increase to a lower amount', () => {
     const question = 'What happens if I increase my credit card limit to $5,000?';
     expect(patchOf(test(question, { changes: [change('cardLimits', 'set', 5000)] }))).toBe('to_or_by');
