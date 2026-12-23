@@ -16,6 +16,11 @@
   --color-amber-wash: #fff4dc;
 }
 
+@page {
+  size: A4;
+  margin: 16mm;
+}
+
 @layer base {
   html {
     scroll-padding-top: 1rem;

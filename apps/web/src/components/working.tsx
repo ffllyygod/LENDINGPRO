@@ -13,7 +13,7 @@ export function Working({ result, inputs }: { result: LenderResult; inputs: Scen
       className="border-t-2 border-cobalt pt-4"
     >
       <h3 className="font-semibold">{result.lenderName}</h3>
-      <p className="mt-1 text-sm text-muted @3xl:min-h-15">{explainResult(result)}</p>
+      <p className="mt-1 text-sm text-muted @3xl:min-h-15">{explainResult(result, inputs)}</p>
 
       <Part title="Monthly budget (servicing)">
         <Row label="Net income" amount={formatMoney(result.netIncome)} />

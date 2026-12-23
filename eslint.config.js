@@ -22,6 +22,7 @@ export default defineConfig(
       '@typescript-eslint/no-extraneous-class': 'off',
     },
   },
+  { files: ['e2e/**/*.ts', '*.ts'], extends: [tseslint.configs.recommended] },
   {
     files: ['apps/web/**/*.{ts,tsx}'],
     extends: [tseslint.configs.recommended, nextVitals],

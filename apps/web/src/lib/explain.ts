@@ -1,4 +1,4 @@
-import type { CalculationResponse, LenderResult } from '@api/contracts';
+import type { CalculationResponse, LenderResult, ScenarioInputs } from '@api/contracts';
 import { formatList } from './format';
 
 /** The brief's terms, with the plain-English name first. */
@@ -8,7 +8,10 @@ export const limitName = (result: Pick<LenderResult, 'limit' | 'limitsTied'>) =>
 };
 
 /** Why this lender's amount is what it is, using the API's reason codes. */
-export function explainResult(result: LenderResult): string {
+export function explainResult(result: LenderResult, inputs: ScenarioInputs): string {
+  if (result.zeroReasons.includes('dti_exhausted') && Number(inputs.grossAnnual) === 0) {
+    return 'There is no gross income, so the debt-to-income limit is $0.';
+  }
   if (result.zeroReasons.includes('no_surplus') && result.zeroReasons.includes('dti_exhausted')) {
     return 'No money is left each month, and existing debts already use up the debt-to-income limit.';
   }
