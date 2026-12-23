@@ -112,6 +112,68 @@ export interface ScenarioSummary {
   highestMaximum: string;
 }
 
+export interface AskRequest {
+  question: string;
+  /** The calculation on screen, which every answer starts from. */
+  inputs: ScenarioInputs;
+  rulesVersion: string;
+}
+
+export type AnswerKind = 'explain' | 'what_if' | 'constraints' | 'clarify' | 'decline';
+
+export interface InputChange {
+  field: keyof ScenarioInputs;
+  from: string;
+  to: string;
+}
+
+/** One lender's figures behind an answer. Always from the calculator. */
+export interface LenderEvidence {
+  lenderKey: string;
+  lenderName: string;
+  maximum: string;
+  limit: LimitType;
+  limitsTied: boolean;
+  /** Signed difference from the calculation on screen. "0.00" when nothing was changed. */
+  change: string;
+}
+
+/** A change the assistant tested to show what holds a client back. */
+export interface Experiment {
+  label: string;
+  changes: InputChange[];
+  lenders: LenderEvidence[];
+}
+
+export interface AskResponse {
+  kind: AnswerKind;
+  /** Paragraphs written by the API from its own figures, never by the model. */
+  answer: string[];
+  /** What was assumed or left unchanged, in plain words. */
+  notes: string[];
+  changes: InputChange[];
+  lenders: LenderEvidence[];
+  /** The whole recalculation, when the question changed an input. */
+  variant: CalculationResponse | null;
+  /** Signed change in the highest maximum across lenders. */
+  highestChange: string | null;
+  experiments: Experiment[];
+  /** Follow-up questions that will work as written. */
+  suggestions: string[];
+  trace: AnswerTrace;
+}
+
+/** How the answer was produced, so a broker or reviewer can check it. */
+export interface AnswerTrace {
+  tool: string;
+  provider: string;
+  model: string;
+  promptVersion: string;
+  /** Requests sent to AI providers, including failed ones. */
+  attempts: number;
+  durationMs: number;
+}
+
 export interface FieldError {
   path: string;
   message: string;

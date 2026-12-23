@@ -1,0 +1,133 @@
+import { describe, expect, it } from 'vitest';
+import { ALL_RULES, CASE_1, CASE_2, CASE_3 } from '../../test/fixtures.ts';
+import { compareLenders } from '../calculations/calculate.ts';
+import type { CalculationResponse, ScenarioInputs } from '../contracts.ts';
+import { clarify, constraints, explain, whatIf } from './answer.ts';
+import { numberMentions } from './question.ts';
+import { listChanges } from './resolve-changes.ts';
+
+const calculate = (inputs: ScenarioInputs): CalculationResponse => ({
+  inputs,
+  rulesVersion: 'test',
+  ...compareLenders(inputs, ALL_RULES),
+});
+const test = (base: ScenarioInputs, patch: Partial<ScenarioInputs>) => {
+  const next = { ...base, ...patch };
+  return whatIf(calculate(base), calculate(next), listChanges(base, next), []);
+};
+const changes = (answer: { lenders: { lenderKey: string; change: string }[] }) =>
+  Object.fromEntries(answer.lenders.map(({ lenderKey, change }) => [lenderKey, Number(change)]));
+
+describe('explain', () => {
+  it('corrects a wrong premise about who leads', () => {
+    const { answer } = explain(calculate(CASE_2), ['C']);
+    expect(answer[0]).toBe('Lender A and Lender C offer the same highest amount, $935,000.');
+    expect(answer.at(-1)).toContain('$5,781.30 a month with Lender C and $5,660.01 with Lender A');
+  });
+
+  it('shows why two lenders differ when both are limited by the monthly budget', () => {
+    expect(explain(calculate(CASE_1), ['A', 'C']).answer).toEqual([
+      'Lender C offers the most, $607,000. Lender A offers $579,000.',
+      'Lender A is limited by the monthly budget: $4,700 is left each month, which can repay $579,455 at its 9.09% test rate over 30 years. DTI would allow $780,000.',
+      'Lender C is limited by the monthly budget: $4,800 is left each month, which can repay $607,934 at its 8.79% test rate over 30 years. DTI would allow $780,000.',
+      'Compared with Lender A, Lender C uses living expenses of $2,400 rather than $2,500 and tests repayments at 8.79% rather than 9.09%.',
+    ]);
+  });
+
+  it('says how far short the budget is when nothing can be lent', () => {
+    const { answer } = explain(calculate(CASE_3), undefined);
+    expect(answer[1]).toBe(
+      "Lender A can't lend: expenses and debts are $150 a month more than the income it counts.",
+    );
+  });
+
+  it('answers about one part of the result', () => {
+    expect(explain(calculate(CASE_2), ['B'], 'living_expenses').answer[1]).toBe(
+      'Lender B uses its own minimum of $6,000 a month, because the declared $4,500 is lower.',
+    );
+    expect(explain(calculate(CASE_2), ['A'], 'monthly_repayment').answer[1]).toBe(
+      'Lender A: $5,660.01 a month to repay $935,000 over 30 years at its 6.09% rate.',
+    );
+  });
+});
+
+describe('whatIf', () => {
+  it('separates one lender\u2019s gain from the change in the highest amount', () => {
+    const result = test(CASE_2, { cardLimits: '5000' });
+    expect(changes(result)).toEqual({ A: 0, B: 47000, C: 0 });
+    expect(result.highestChange).toBe('38000.00');
+    expect(result.answer).toEqual([
+      'Credit card limits go from $15,000 to $5,000.',
+      'The highest amount rises by $38,000, from $935,000 to $973,000 with Lender B.',
+      'Lender B gains $47,000, to $973,000.',
+      "Lender A and Lender C stay at $935,000, because debt-to-income (DTI) sets the limit and this change doesn't affect it.",
+    ]);
+  });
+
+  it('explains why lower declared expenses may change nothing', () => {
+    const result = test(CASE_1, { livingMonthly: '2000' });
+    expect(changes(result)).toEqual({ A: 0, B: 0, C: 0 });
+    expect(result.answer.at(-1)).toBe(
+      "Lender A, Lender B and Lender C stay the same, because the lender's own minimum living expenses are higher than the declared amount.",
+    );
+  });
+
+  it('says when a different limit takes over', () => {
+    expect(test(CASE_2, { grossAnnual: '176000' }).answer[2]).toContain(
+      'Lender A gains $66,000, to $1,001,000, and the monthly budget now sets the limit.',
+    );
+  });
+
+  it('describes a loss, and losing every offer', () => {
+    expect(test(CASE_2, { grossAnnual: '100000' }).answer[1]).toMatch(/^The highest amount falls by \$/);
+    expect(test(CASE_2, { netMonthly: '0' }).answer[1]).toBe(
+      'No lender could offer a loan any more. The highest amount was $935,000.',
+    );
+  });
+});
+
+describe('constraints', () => {
+  it('names each limit and tests disclosed changes instead of guessing', () => {
+    const result = constraints(calculate(CASE_2), calculate);
+    expect(result.answer[0]).toBe(
+      'Lender A and Lender C are limited by debt-to-income (DTI) and Lender B is limited by the monthly budget. So no single input holds back every lender.',
+    );
+    expect(Object.fromEntries(result.experiments.map((test) => [test.label, changes(test)]))).toEqual({
+      'Close all credit cards': { A: 0, B: 71000, C: 0 },
+      'Pay off existing loans': { A: 25000, B: 81000, C: 25000 },
+      '10% more net income': { A: 0, B: 160000, C: 0 },
+      '10% more gross income': { A: 66000, B: 0, C: 96000 },
+      'Living expenses at each lender\u2019s minimum': { A: 0, B: 0, C: 0 },
+    });
+  });
+
+  it('skips tests that do not apply to this client', () => {
+    const labels = constraints(calculate(CASE_1), calculate).experiments.map((test) => test.label);
+    expect(labels).not.toContain('Pay off existing loans');
+  });
+});
+
+describe('clarify', () => {
+  it('offers questions that keep the amount from the original', () => {
+    const ask = (question: string) => clarify('income_type_unclear', numberMentions(question)).suggestions;
+    expect(ask('What if they earned $20,000 more?')).toEqual([
+      'What if gross income rises by $20,000 a year?',
+    ]);
+    expect(ask('What if pay fell 5%?')).toEqual([
+      'What if net income falls by 5%?',
+      'What if gross income falls by 5%?',
+    ]);
+  });
+
+  it('never states a borrowing amount', () => {
+    for (const reason of [
+      'card_balance',
+      'no_loans',
+      'part_of_loan',
+      'one_question',
+      'unknown_lender',
+    ] as const) {
+      expect(clarify(reason, []).answer.join(' ')).not.toMatch(/\$\d/);
+    }
+  });
+});
