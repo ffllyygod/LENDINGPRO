@@ -73,6 +73,22 @@ test('answers with figures, and applies a change only when asked to', async ({ p
   await expect(page.getByRole('button', { name: 'Use these details' })).toHaveCount(0);
 });
 
+test('keeps an answer usable after saving, because the results are the same', async ({ page }) => {
+  await answerWithSmallerCards(page);
+  await loadCouple(page);
+  await ask(page, 'What if card limits dropped to $5,000?');
+  await expect(page.getByRole('button', { name: 'Use these details' })).toBeVisible();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText(/^Saved /)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Use these details' })).toBeEnabled();
+  await expect(page.getByText('The results on screen changed here.')).toHaveCount(0);
+});
+
+test('calculates in browsers without AbortSignal.any', async ({ page }) => {
+  await page.addInitScript(() => Reflect.deleteProperty(AbortSignal, 'any'));
+  await loadCouple(page);
+});
+
 test('keeps the question and the calculator when the assistant is down', async ({ page }) => {
   const message = 'The assistant is unavailable right now.';
   await page.route(QUESTIONS, (route) =>

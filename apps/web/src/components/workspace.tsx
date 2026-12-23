@@ -46,9 +46,14 @@ export function Workspace() {
 
   // Only the newest calculation or open may update the screen.
   const latestRequest = useRef(0);
+  const latestRules = useRef<string | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const errorSummaryRef = useRef<HTMLDivElement>(null);
   const [focusTarget, setFocusTarget] = useState<{ on: 'results' | 'errors' } | null>(null);
+
+  useEffect(() => {
+    latestRules.current = calculation?.rulesVersion ?? null;
+  }, [calculation]);
 
   useEffect(() => {
     if (!focusTarget) return;
@@ -332,8 +337,12 @@ export function Workspace() {
                 key={clientNumber}
                 calculation={calculation}
                 outdated={outdated}
+                busy={busy}
                 onUse={applyVariant}
-                onRulesChanged={() => setRulesAreCurrent(false)}
+                onRulesChanged={(askedWith) => {
+                  // A late answer must not mark newer results as out of date.
+                  if (askedWith === latestRules.current) setRulesAreCurrent(false);
+                }}
               />
             </div>
           )}

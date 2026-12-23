@@ -1,4 +1,9 @@
 import type { CalculationResponse } from '@api/contracts';
+import { sameDraft, toDraft } from './draft';
+
+/** Saving or recalculating returns a new object, which may still hold the same results. */
+export const sameResults = (a: CalculationResponse, b: CalculationResponse) =>
+  a === b || (a.rulesVersion === b.rulesVersion && sameDraft(toDraft(a.inputs), toDraft(b.inputs)));
 
 /** Example questions that make sense for the client on screen. */
 export function starterQuestions({ inputs, results, leaderKeys }: CalculationResponse): string[] {

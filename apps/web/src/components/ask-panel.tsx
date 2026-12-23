@@ -3,7 +3,7 @@
 import type { AskResponse, CalculationResponse } from '@api/contracts';
 import { type FormEvent, Fragment, useEffect, useRef, useState } from 'react';
 import { ApiFailure, api } from '@/lib/api';
-import { starterQuestions } from '@/lib/ask';
+import { sameResults, starterQuestions } from '@/lib/ask';
 import { Answer } from './answer';
 
 interface Entry {
@@ -19,11 +19,13 @@ interface Props {
   calculation: CalculationResponse;
   /** The form or the lender rules have moved on from the results on screen. */
   outdated: boolean;
+  /** A save or another request is running. */
+  busy: boolean;
   onUse: (variant: CalculationResponse) => void;
-  onRulesChanged: () => void;
+  onRulesChanged: (rulesVersion: string) => void;
 }
 
-export function AskPanel({ calculation, outdated, onUse, onRulesChanged }: Props) {
+export function AskPanel({ calculation, outdated, busy, onUse, onRulesChanged }: Props) {
   const [question, setQuestion] = useState('');
   const [entries, setEntries] = useState<Entry[]>([]);
   const nextId = useRef(1);
@@ -62,7 +64,7 @@ export function AskPanel({ calculation, outdated, onUse, onRulesChanged }: Props
       const failure = error instanceof ApiFailure ? error : null;
       finish({ error: failure?.message ?? 'Something went wrong. Try again.' });
       setQuestion((current) => current || asked); // nothing typed is lost
-      if (failure?.code === 'rules_changed') onRulesChanged();
+      if (failure?.code === 'rules_changed') onRulesChanged(calculation.rulesVersion);
     }
   }
 
@@ -112,7 +114,7 @@ export function AskPanel({ calculation, outdated, onUse, onRulesChanged }: Props
         <ol className="divide-y divide-line">
           {entries.map((entry, index) => {
             const isLatest = index === entries.length - 1;
-            const isCurrent = entry.basis === calculation && !outdated;
+            const isCurrent = sameResults(entry.basis, calculation) && !outdated;
             const nextBasis = entries[index + 1]?.basis ?? calculation;
             return (
               <Fragment key={entry.id}>
@@ -125,6 +127,7 @@ export function AskPanel({ calculation, outdated, onUse, onRulesChanged }: Props
                     <Answer
                       answer={entry.answer}
                       canUse={isCurrent}
+                      busy={busy}
                       canAsk={isLatest && !waiting && !outdated}
                       onUse={onUse}
                       onAsk={suggest}
@@ -135,7 +138,7 @@ export function AskPanel({ calculation, outdated, onUse, onRulesChanged }: Props
                     <p className="mt-2 text-muted motion-safe:animate-pulse">Running the calculator…</p>
                   )}
                 </li>
-                {entry.basis !== nextBasis && (
+                {!sameResults(entry.basis, nextBasis) && (
                   <li className="bg-amber-wash px-3 py-2 text-sm text-amber">
                     The results on screen changed here. Answers above are for the earlier ones.
                   </li>

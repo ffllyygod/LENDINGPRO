@@ -5,12 +5,13 @@ import { formatChange, formatMoney } from '@/lib/format';
 interface Props {
   answer: AskResponse;
   canUse: boolean;
+  busy: boolean;
   canAsk: boolean;
   onUse: (variant: CalculationResponse) => void;
   onAsk: (question: string) => void;
 }
 
-export function Answer({ answer, canUse, canAsk, onUse, onAsk }: Props) {
+export function Answer({ answer, canUse, busy, canAsk, onUse, onAsk }: Props) {
   const { variant, changes, lenders, experiments, notes, suggestions, trace } = answer;
   return (
     <div className="mt-2 space-y-3">
@@ -29,7 +30,7 @@ export function Answer({ answer, canUse, canAsk, onUse, onAsk }: Props) {
       ))}
 
       {variant && changes.length > 0 && canUse && (
-        <button type="button" className="btn btn-outline" onClick={() => onUse(variant)}>
+        <button type="button" disabled={busy} className="btn btn-outline" onClick={() => onUse(variant)}>
           Use these details
         </button>
       )}
