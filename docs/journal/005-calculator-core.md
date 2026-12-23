@@ -17,3 +17,5 @@
 **Blocker met** — The disk was full. With the owner's approval, only the npm download cache was deleted (25 GB).
 
 **Next** — Owner reviews the pull request. Then hosting: Neon, Render, Vercel.
+
+**Correction, same day** — An independent AI review of the pull request found no wrong amount but seven defects. All are fixed: 92 unit and 24 integration tests now pass. The main lesson: 78 green tests did not check eight of the breakdown figures, because the assertions used `toMatchObject` on chosen fields. One full `toEqual` now covers them. The first fix for displayed limits (always round down) contradicted `docs/reference.csv`, so the fix changed, not the expected values.
