@@ -4,7 +4,13 @@ import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { workBackwards } from '../calculations/work-backwards.ts';
 import { CalculationService } from '../calculations/calculation.service.ts';
 import { ApiException } from '../common/api-exception.ts';
-import type { AskRequest, AskResponse, CalculationResponse, ScenarioInputs } from '../contracts.ts';
+import type {
+  AskRequest,
+  AskResponse,
+  CalculationResponse,
+  PreviousQuestion,
+  ScenarioInputs,
+} from '../contracts.ts';
 import { LenderRepository } from '../lenders/lender.repository.ts';
 import type { RuleSet } from '../lenders/lender-rules.ts';
 import { type Answer, answerTarget, constraints, continued, explain, whatIf } from './answer.ts';
@@ -19,6 +25,7 @@ import {
 } from './provider-router.ts';
 import type { ToolCall } from './provider-client.ts';
 import { asksForAdvice, hideLenderNames, numberMentions } from './question.ts';
+import { MAX_QUESTION_LENGTH } from './assistant.schema.ts';
 import { listChanges } from '../common/input-changes.ts';
 import { RateLimit } from '../common/rate-limit.ts';
 import { type Resolution, fieldsNamed, resolveChanges } from './resolve-changes.ts';
@@ -121,9 +128,23 @@ export class AssistantService {
     const names = ruleSet.rules.map((rule) => rule.name);
     const question = hideLenderNames(request.question, names);
     const mentions = numberMentions(question);
+    const followsOn = calls.some(({ name, arguments: args }) =>
+      name === CALCULATE
+        ? parse(calculateArguments(names), args).follows_on
+        : parse(respondArguments, args).follows_on,
+    );
+    const previous = followsOn ? request.previous : undefined;
     // Nothing was calculated, so the next question starts where this one did.
-    const continuesFrom = request.previous?.inputs ?? request.inputs;
-    const say = (answer: Answer) => ({ tool: call.name, answer: { ...answer, continuesFrom } });
+    const say = (answer: Answer) => ({
+      tool: call.name,
+      answer: {
+        ...answer,
+        next: nextContext(request.question, previous, {
+          answered: answer.kind !== 'clarify',
+          inputs: previous?.inputs ?? request.inputs,
+        }),
+      },
+    });
 
     const reasons = calls
       .filter((one) => one.name === RESPOND)
@@ -142,13 +163,15 @@ export class AssistantService {
     }
 
     const proposal = hideNamesInQuotes(parse(calculateArguments(names), call.arguments), names);
-    const previous = proposal.follows_on ? request.previous : undefined;
-    const kept = previous && differ(previous.inputs, request.inputs);
     const resolved = resolveChanges(proposal, {
       question,
-      previous: previous && { ...previous, question: hideLenderNames(previous.question, names) },
-      isChanged: kept ?? false,
+      previous: previous && {
+        answered: previous.answered,
+        question: hideLenderNames(previous.question, names),
+        ...(previous.earlier && { earlier: hideLenderNames(previous.earlier, names) }),
+      },
       start: previous?.inputs ?? request.inputs,
+      screen: request.inputs,
       shown: baseline.results.map((result) => result.maximum),
     });
     if (!resolved.ok) return say(clarify(resolved.reason, mentions, resolved.detail));
@@ -157,20 +180,24 @@ export class AssistantService {
     // The user can always see which details an answer started from.
     const setAside = !previous && request.previous && differ(request.previous.inputs, request.inputs);
     const notes = [
-      ...(kept ? ['This keeps the change from your earlier question.'] : []),
+      ...(resolved.keepsChange ? ['This keeps the change from your earlier question.'] : []),
       ...(setAside
         ? ['This starts from the details on screen, without the change from your last question.']
         : []),
       ...answer.notes,
       ...(answer.variant?.warnings ?? []).filter((warning) => !baseline.warnings?.includes(warning)),
     ];
-    return { tool: CALCULATE, answer: { ...answer, notes, continuesFrom: resolved.inputs } };
+    const next = nextContext(request.question, previous, {
+      answered: answer.kind !== 'clarify',
+      inputs: resolved.inputs,
+    });
+    return { tool: CALCULATE, answer: { ...answer, notes, next } };
   }
 
   private calculate(
     proposal: CalculateArguments,
     question: string,
-    { inputs, hasChanges, notes, target }: Extract<Resolution, { ok: true }>,
+    { inputs, hasChanges, keepsChange, notes, target }: Extract<Resolution, { ok: true }>,
     baseline: CalculationResponse,
     ruleSet: RuleSet,
   ): Answer {
@@ -187,7 +214,15 @@ export class AssistantService {
       );
       return continued(answerTarget(targets, target), context);
     }
-    if (hasChanges || proposal.question_type === 'test_change') return whatIf(context, target, keys);
+    // "And for Lender B?" asks about the last change again. Once that change is
+    // on screen, it asks about the results as they are.
+    const isSameAgain =
+      proposal.question_type === 'test_change' ||
+      (proposal.question_type === 'explain_result' &&
+        !proposal.topic &&
+        !/\b(?:why|how|explain)\b/i.test(question));
+    const isWhatIf = hasChanges || (keepsChange && isSameAgain && !proposal.asks_meaning);
+    if (isWhatIf) return whatIf(context, target, keys);
     if (proposal.question_type === 'find_biggest_constraint') {
       return continued(constraints(after, run, fieldsNamed(question)), context);
     }
@@ -227,6 +262,30 @@ const unverified = () =>
     message:
       'I couldn\u2019t verify an answer to that. Your comparison is still correct. Try rewording the question.',
   });
+
+/** What the page sends back with the next question. Nothing about a conversation is stored here. */
+function nextContext(
+  question: string,
+  previous: PreviousQuestion | undefined,
+  { answered, inputs }: { answered: boolean; inputs: ScenarioInputs },
+): PreviousQuestion {
+  if (!previous) return { question, answered, inputs };
+  // Until it is answered, a question and the replies to it belong together.
+  const isOpen = !previous.answered && !answered;
+  const earlier = isOpen ? previous.earlier : joined(previous.earlier, previous.question);
+  return {
+    question: isOpen ? joined(previous.question, question) : question,
+    answered,
+    inputs,
+    ...(earlier && { earlier }),
+  };
+}
+
+/** The same limit as one question. When both do not fit, the newer one matters more. */
+const joined = (older: string | undefined, newer: string) => {
+  const both = older ? `${older}\n${newer}` : newer;
+  return both.length <= MAX_QUESTION_LENGTH ? both : newer;
+};
 
 const differ = (one: ScenarioInputs, other: ScenarioInputs) => listChanges(one, other).length > 0;
 

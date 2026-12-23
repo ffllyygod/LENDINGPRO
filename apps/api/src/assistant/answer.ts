@@ -36,7 +36,7 @@ import {
 } from './wording.ts';
 
 /** Everything about an answer except how it was produced. */
-export type Answer = Omit<AskResponse, 'trace' | 'continuesFrom'>;
+export type Answer = Omit<AskResponse, 'trace' | 'next'>;
 
 /** The results on screen, the results with the user's changes, and what those changes are. */
 export interface Tested {
@@ -266,11 +266,12 @@ export function whatIf(
 
 /** Any other answer about changed details says what changed, and can be put on screen too. */
 export function continued(answer: Answer, { before, after, changes, notes }: Tested): Answer {
-  if (changes.length === 0) return answer;
+  const allNotes = [...notes.map((note) => noteText(note, before.inputs)), ...answer.notes];
+  if (changes.length === 0) return { ...answer, notes: allNotes };
   return {
     ...answer,
     answer: [changes.map(changeSentence).join(' '), ...answer.answer],
-    notes: [...notes.map((note) => noteText(note, before.inputs)), ...answer.notes],
+    notes: allNotes,
     changes,
     lenders: evidence(after, before),
     variant: after,
@@ -404,6 +405,10 @@ function noteText(note: ChangeNote, inputs: ScenarioInputs): string {
     }
     case 'number_unused':
       return `${money(note.amount)} in your question wasn’t used as a change.`;
+    case 'part_unused':
+      return `“${note.text}” in your earlier question wasn’t used.`;
+    case 'replaced':
+      return `This replaces the earlier change to ${new Intl.ListFormat('en-AU').format(note.fields.map(fieldName))}.`;
   }
 }
 

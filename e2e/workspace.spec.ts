@@ -170,7 +170,7 @@ test('keeps the work on screen during a visit to the lender rules', async ({ pag
 test('asks for a new calculation when the lender rules changed during the visit', async ({ page }) => {
   await loadCouple(page);
   await page.getByRole('link', { name: 'Lender rules', exact: true }).click();
-  await expect(page.getByText('5.89%')).toBeVisible();
+  await expect(page.getByText('5.89%', { exact: true })).toBeVisible();
   await page.route('**/api/lenders', async (route) => {
     const rules = (await (await route.fetch()).json()) as object;
     return route.fulfill({ json: { ...rules, rulesVersion: 'edited-meanwhile' } });

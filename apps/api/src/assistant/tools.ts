@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { SOLVABLE } from '../calculations/work-backwards.ts';
 
 /** Increase when the prompt or a tool definition changes. It is logged with every call. */
-export const PROMPT_VERSION = 'ask-5';
+export const PROMPT_VERSION = 'ask-6';
 
 export const CALCULATE = 'calculate_borrowing_power';
 export const RESPOND = 'respond_without_numbers';
@@ -54,6 +54,10 @@ const change = z.strictObject({
 const optional = <T extends z.ZodType>(schema: T) =>
   schema.nullish().transform((value) => value ?? undefined);
 
+const followsOn = optional(z.boolean()).describe(
+  'True when this only makes sense after the previous question, such as "and for Lender B?" or a reply to it',
+);
+
 /** Lenders go by name, as in the question. Their database keys can differ and stay out of the prompt. */
 export const calculateArguments = (lenderNames: readonly string[]) =>
   z.strictObject({
@@ -65,9 +69,7 @@ export const calculateArguments = (lenderNames: readonly string[]) =>
           'find_biggest_constraint: what limits this client most, or what would help them borrow more. ' +
           'work_backwards: what income, costs or limits they would need for a given loan amount.',
       ),
-    follows_on: optional(z.boolean()).describe(
-      'True when this only makes sense after the previous question, such as "and for Lender B?" or a reply to it',
-    ),
+    follows_on: followsOn,
     topic: optional(z.enum(TOPICS)).describe('For explain_result: the part of the result being asked about'),
     lenders: optional(z.array(z.enum(lenderNames)).max(20)).describe(
       'Lenders the question names. Leave out when it names none.',
@@ -112,6 +114,7 @@ const REASONS = {
 } as const;
 
 export const respondArguments = z.strictObject({
+  follows_on: followsOn,
   reason: z.enum(Object.keys(REASONS) as (keyof typeof REASONS)[]).describe(
     Object.entries(REASONS)
       .map(([reason, meaning]) => `${reason}: ${meaning}.`)
@@ -178,8 +181,9 @@ Decide in this order:
 
 A previous question may be shown.
 - If the new one only makes sense after it, set follows_on to true and fill in what the new one leaves unsaid.
-- "And for Lender B?" asks the same thing about Lender B. Changes that were already made stay, so do not repeat them.
-- If the previous question still needs a detail, the new one may be the reply. Then include the change it asked for, and quote the previous question where the words are there.
+- "And for Lender B?" asks the same thing about Lender B: keep the question_type, topic, solve_for and target_loan. Changes that were already made stay, so do not repeat them.
+- "What about 400?" or "by 400 instead" gives a new amount for the same detail. Copy only the new one.
+- If the previous question still needs a detail, the new one may be the reply. Then include every change it asked for, and quote the previous question where the words are there.
 - A question that is complete by itself is not a follow-up.
 
 Rules for changes:
@@ -213,8 +217,12 @@ Previous "What if their pay rose by $1,000?", which still needs a detail. New "T
 }
 
 /** The last question goes along, so that a follow-up makes sense. The client's details never do. */
-export function withPrevious(question: string, previous?: { question: string; answered: boolean }): string {
+export function withPrevious(
+  question: string,
+  previous?: { question: string; answered: boolean; earlier?: string },
+): string {
   if (!previous) return question;
+  const earlier = previous.earlier ? `Earlier questions (answered): ${previous.earlier}\n\n` : '';
   const state = previous.answered ? 'answered' : 'not answered yet, because it still needs a detail';
-  return `Previous question (${state}): ${previous.question}\n\nNew question: ${question}`;
+  return `${earlier}Previous question (${state}): ${previous.question}\n\nNew question: ${question}`;
 }

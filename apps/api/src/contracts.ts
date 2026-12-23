@@ -200,8 +200,10 @@ export interface PreviousQuestion {
   question: string;
   /** False when the assistant asked something back, so its numbers are still waiting to be used. */
   answered: boolean;
-  /** The client details after that question, from `continuesFrom` in its answer. */
+  /** The client details after that question. */
   inputs: ScenarioInputs;
+  /** Answered questions that led to this one. They give meaning, never a new amount to apply. */
+  earlier?: string;
 }
 
 export interface AskRequest {
@@ -272,8 +274,8 @@ export interface AskResponse {
   experiments: Experiment[];
   /** What each lender would need, when the question works backwards from a loan amount. */
   targets: LenderTarget[];
-  /** The client details that a follow-up question starts from. */
-  continuesFrom: ScenarioInputs;
+  /** Sent back with the next question, in case that one continues from this. */
+  next: PreviousQuestion;
   /** Follow-up questions that will work as written. */
   suggestions: string[];
   trace: AnswerTrace;

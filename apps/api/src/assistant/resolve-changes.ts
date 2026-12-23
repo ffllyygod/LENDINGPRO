@@ -1,4 +1,5 @@
 import { Decimal } from 'decimal.js';
+import { listChanges } from '../common/input-changes.ts';
 import { fieldErrors, scenarioInputsSchema } from '../common/inputs.schema.ts';
 import { COUNTED_PER, convertPeriod } from '../common/pay-period.ts';
 import type { EnteredAmount, InputField, PeriodField, ScenarioInputs } from '../contracts.ts';
@@ -27,7 +28,9 @@ export type ChangeNote =
   | { type: 'only_loan' | 'repayments_unchanged' | 'balances_unchanged' }
   | { type: 'income_unchanged' | 'net_unchanged' | 'gross_unchanged' }
   | { type: 'converted'; field: PeriodField; entered: EnteredAmount; counted: string }
-  | { type: 'number_unused'; amount: string };
+  | { type: 'number_unused'; amount: string }
+  | { type: 'part_unused'; text: string }
+  | { type: 'replaced'; fields: InputField[] };
 
 export type Resolution =
   | {
@@ -35,6 +38,8 @@ export type Resolution =
       inputs: ScenarioInputs;
       /** True when the question itself changes something. */
       hasChanges: boolean;
+      /** True when a change from an earlier question is still in the details. */
+      keepsChange: boolean;
       notes: ChangeNote[];
       /** The loan the client hopes for, when the question names one. */
       target: Decimal | null;
@@ -45,10 +50,11 @@ export type Resolution =
 export interface Conversation {
   question: string;
   /** The last question, when this one continues from it. */
-  previous?: { question: string; answered: boolean } | undefined;
-  /** The start already holds a change from an earlier question. */
-  isChanged?: boolean;
+  previous?: { question: string; answered: boolean; earlier?: string } | undefined;
+  /** The details to continue from, which may hold changes from earlier questions. */
   start: ScenarioInputs;
+  /** The details on screen, when they differ from the start. */
+  screen?: ScenarioInputs;
   /** Loan amounts already on screen, which a question may repeat. */
   shown?: readonly string[];
 }
@@ -70,12 +76,21 @@ const FIELD_WORDS: Record<NumericField, RegExp> = {
 /** Only some of the cards or loans, so the total that is left is not known. */
 const PART_OF = /\b(?:one|two|some|part|half|most) of\b|\bhalf\b|\bpart(?:ly|ially)\b/i;
 const CARD_BALANCE = /\b(?:pa(?:y|ys|id|ying)|balances?|debt|ow(?:e|es|ed|ing))\b/i;
+/** Rent the client pays for their own home. The calculator only knows rent they receive. */
+const RENT_PAID =
+  /\bpa(?:y|ys|id|ying)\b[^.?!]*\brent\b|\brent\b[^.?!]*\b(?:they|he|she|we|i) pa(?:y|ys|id)\b|\brent\b[^.?!]*\bwhere (?:they|he|she|we|i) lives?\b/i;
+const RENT_RECEIVED = /\b(?:tenants?|rental income|receiv\w*|investment)\b/i;
 /** "Lower their card limits" gives no amount, so it cannot mean zero. */
 const NO_AMOUNT_GIVEN =
   /^(?!.*\b(?:zero|none|nothing|no)\b).*\b(?:reduc\w*|lower\w*|cut\w*|drop\w*|decreas\w*|less|fewer|chang\w*)\b/i;
 export const fieldsNamed = (text: string): NumericField[] =>
   NUMERIC_FIELDS.filter((field) => FIELD_WORDS[field].test(text));
 
+/** "And if it rose by $800?" gives another amount to try. These words ask for it on top. */
+const ON_TOP = /\b(?:another|further|again|extra|additional|also|too)\b|\bon top\b|\bas well\b/i;
+const INSTEAD = /\b(?:instead|rather)\b/i;
+const EVERY_LOAN = /\b(?:all|every\w*|both|whole|full\w*|entire\w*)\b/i;
+const SUPPOSES_MORE = /^\s*(?:(?:and|or|but)\s+)?(?:without|with (?:no|only)|if)\b/i;
 const SUPPOSES = /\b(?:what if|if (?:they|we|i|he|she|my|their|the client) (?!wants?\b|needs?\b))/i;
 
 class NeedsAnswer extends Error {
@@ -105,39 +120,57 @@ export function resolveChanges(proposal: CalculateArguments, conversation: Conve
 
 function resolve(
   proposal: CalculateArguments,
-  { question, previous, start, isChanged = false, shown = [] }: Conversation,
+  { question, previous, start: latest, screen = latest, shown = [] }: Conversation,
 ): Resolution {
   const now = new Source(question);
-  const earlier = previous && new Source(previous.question);
+  // A question that still needed a detail is asked again together with the reply to it.
+  const pending = previous && !previous.answered ? new Source(previous.question) : null;
+  const sources = pending ? [now, pending] : [now];
+  // Answered questions explain this one, but their changes were already made.
+  const past = [previous?.answered ? previous.question : null, previous?.earlier]
+    .filter((text) => text != null)
+    .map((text) => new Source(text));
   if (now.mentions.some((mention) => mention.negative)) throw new NeedsAnswer('negative_amount');
-  if (proposal.left_out && now.quotes(proposal.left_out)) {
+  if (proposal.left_out && sources.some((source) => source.quotes(proposal.left_out!))) {
     throw new NeedsAnswer('part_unmatched', proposal.left_out);
   }
 
-  const next: ScenarioInputs = { ...start };
-  const enteredAs = { ...start.enteredAs };
   const notes: ChangeNote[] = [];
   // A loan with nothing owed has no repayments either, unless the question gives the new balance.
   const isCleared = ({ field, operation, value, quote }: ProposedChange) =>
     field === 'loanBalances' &&
     operation === 'set' &&
     value === 0 &&
-    !now.inside(quote)?.some((mention) => !mention.isLoose);
+    !sources.some((source) => source.inside(quote)?.some((mention) => !mention.isLoose));
   const clearsLoans = proposal.pay_off_existing_loans || proposal.changes?.some(isCleared);
   // Models may repeat a change from the last question. It is already in the starting details.
   const isAlreadyMade = ({ quote }: ProposedChange) =>
-    Boolean(previous?.answered) && !now.quotes(quote) && Boolean(earlier?.quotes(quote));
+    !sources.some((source) => source.quotes(quote)) && past.some((source) => source.quotes(quote));
+  const repeated = (proposal.changes ?? []).filter(isAlreadyMade);
   const changes = (proposal.changes ?? []).filter(
-    (change) => !isAlreadyMade(change) && !(clearsLoans && change.value === 0 && isLoanField(change.field)),
+    (change) =>
+      !repeated.includes(change) && !(clearsLoans && change.value === 0 && isLoanField(change.field)),
   );
   const changed = new Set<InputField>(changes.map(({ field }) => field));
   if (changed.size !== changes.length) throw new NeedsAnswer('change_unclear');
 
-  // The last question supplies an amount only while it is unanswered.
-  const sources = earlier && !previous.answered ? [now, earlier] : [now];
+  const isPaidOff = past.length > 0 && !hasLoans(latest) && hasLoans(screen);
+  const start = withoutReplaced(
+    sources.map(({ text }) => text).join(' '),
+    [
+      ...changed,
+      ...(clearsLoans && !isPaidOff ? (['repaymentsMonthly', 'loanBalances'] as const) : []),
+      ...(proposal.applicant_type ? (['applicantType'] as const) : []),
+    ],
+    latest,
+    screen,
+    notes,
+  );
+  const next: ScenarioInputs = { ...start };
+  const enteredAs = { ...start.enteredAs };
   for (const change of changes) {
     const { field, operation } = change;
-    const { mention, value, entered } = findAmount(change, sources);
+    const { mention, value, entered, isSettled } = findAmount(change, now, pending);
     const current = new Decimal(start[field]);
     if (isPercent(operation) && current.isZero()) throw new NeedsAnswer('percent_of_zero');
     let amount = value;
@@ -149,7 +182,7 @@ function resolve(
     }
     const result = apply(operation, amount, current);
     // "Increase it to $5,000" when it is already $15,000 is a slip or a misreading.
-    if (operation === 'set' && mention?.meaning === 'target' && mention.direction) {
+    if (operation === 'set' && mention?.meaning === 'target' && mention.direction && !isSettled) {
       const wrongWay = mention.direction === 'up' ? result.lt(current) : result.gt(current);
       if (wrongWay) throw new NeedsAnswer('to_or_by');
     }
@@ -158,16 +191,15 @@ function resolve(
   }
 
   if (clearsLoans) {
-    const isPart = PART_OF.test(question) || changes.some(({ field }) => isLoanField(field));
-    if (isPart) throw new NeedsAnswer('part_of_loan');
-    if (Number(start.loanBalances) === 0 && Number(start.repaymentsMonthly) === 0) {
-      throw new NeedsAnswer('no_loans');
-    }
+    const partOf = sources.some(({ text }) => PART_OF.test(text));
+    const isPart = PART_OF.test(question) || (partOf && !EVERY_LOAN.test(question));
+    if (isPart || changes.some(({ field }) => isLoanField(field))) throw new NeedsAnswer('part_of_loan');
+    if (!hasLoans(start) && !isPaidOff) throw new NeedsAnswer('no_loans');
     next.repaymentsMonthly = '0';
     next.loanBalances = '0';
     now.mentions.filter(({ value }) => value.isZero()).forEach((mention) => now.used.add(mention));
     const coversAll =
-      /\b(?:loans|debts)\b/i.test(question) ||
+      [...sources, ...past].some(({ text }) => /\b(?:loans|debts)\b/i.test(text)) ||
       (proposal.changes?.filter(({ field }) => isLoanField(field)).length ?? 0) > 1;
     if (!coversAll) notes.push({ type: 'only_loan' });
   } else if (changed.has('loanBalances') !== changed.has('repaymentsMonthly')) {
@@ -184,12 +216,15 @@ function resolve(
     }
   }
 
-  const target = findTarget(proposal, earlier ? [now, earlier] : [now]);
+  const target = findTarget(proposal, sources, past);
   const hasChanges = changes.length > 0 || Boolean(clearsLoans) || Boolean(proposal.applicant_type);
   // A what-if must never be answered with the unchanged figures.
+  // "And for Lender B?" changes nothing new, but "and without the cards?" does.
+  const isNew = fieldsNamed(question).some((field) => !repeated.some((change) => change.field === field));
   const asksChange =
-    (proposal.question_type === 'test_change' && !isChanged) ||
-    (proposal.question_type !== 'work_backwards' && SUPPOSES.test(question));
+    (proposal.question_type === 'test_change' && (past.length === 0 || isNew)) ||
+    (proposal.question_type !== 'work_backwards' &&
+      (SUPPOSES.test(question) || (past.length > 0 && isNew && SUPPOSES_MORE.test(question))));
   if (!hasChanges && asksChange) {
     throw new NeedsAnswer('change_unclear');
   }
@@ -204,6 +239,14 @@ function resolve(
     }
     notes.push({ type: 'number_unused', amount: mention.value.toFixed() });
   }
+  // The question that needed a detail may hold more than the reply was about.
+  const replyHasNumbers = now.mentions.some((mention) => !mention.isLoose);
+  for (const mention of pending?.unusedNumbers(start, shown) ?? []) {
+    if (now.mentions.some(({ value }) => value.eq(mention.value))) continue;
+    const text = pending!.text.slice(mention.start, mention.end).trim();
+    if (!replyHasNumbers) throw new NeedsAnswer('part_unmatched', text);
+    notes.push({ type: 'part_unused', text });
+  }
   if (Object.keys(enteredAs).length > 0) {
     // A changed amount is no longer the one that was typed, so forget its pay period.
     const kept = Object.entries(enteredAs).filter(([key, entered]) => {
@@ -214,8 +257,49 @@ function resolve(
   }
   const valid = scenarioInputsSchema.safeParse(next);
   if (!valid.success) throw new NeedsAnswer('not_allowed', fieldErrors(valid.error)[0]?.message);
-  return { ok: true, inputs: valid.data, hasChanges, notes, target };
+  const keepsChange = listChanges(screen, start).length > 0;
+  return { ok: true, inputs: valid.data, hasChanges, keepsChange, notes, target };
 }
+
+/**
+ * Another amount for a detail that an earlier question changed replaces that
+ * change, unless the words ask for it on top. "Instead" replaces them all.
+ */
+function withoutReplaced(
+  text: string,
+  fields: readonly InputField[],
+  latest: ScenarioInputs,
+  screen: ScenarioInputs,
+  notes: ChangeNote[],
+): ScenarioInputs {
+  const made = listChanges(screen, latest).map(({ field }) => field);
+  const again = made.filter((field) => fields.includes(field));
+  const isInstead = INSTEAD.test(text);
+  const replaced =
+    again.length > 0
+      ? isInstead || !ON_TOP.test(text)
+        ? again
+        : []
+      : isInstead && fields.length > 0
+        ? made
+        : [];
+  if (replaced.length === 0) return latest;
+  notes.push({ type: 'replaced', fields: replaced });
+  const start: ScenarioInputs = { ...latest };
+  const enteredAs = { ...latest.enteredAs };
+  for (const field of replaced) {
+    Object.assign(start, { [field]: screen[field] });
+    if (!Object.hasOwn(COUNTED_PER, field)) continue;
+    const typed = screen.enteredAs?.[field as PeriodField];
+    if (typed) enteredAs[field as PeriodField] = typed;
+    else delete enteredAs[field as PeriodField];
+  }
+  if (latest.enteredAs || Object.keys(enteredAs).length > 0) start.enteredAs = enteredAs;
+  return start;
+}
+
+const hasLoans = ({ loanBalances, repaymentsMonthly }: ScenarioInputs) =>
+  Number(loanBalances) > 0 || Number(repaymentsMonthly) > 0;
 
 /** One question, its numbers, and which of them have been used. */
 class Source {
@@ -267,10 +351,24 @@ interface Amount {
   /** Set when the amount is for another period than the calculator counts in. */
   entered: EnteredAmount | null;
   mention: NumberMention | null;
+  /** The user was asked "to or by?" and has said which. */
+  isSettled: boolean;
+}
+
+/** The answer to "is that the new amount, or the size of the change?" */
+function meaningIn(reply: string): 'target' | 'difference' | null {
+  const isTarget = /\b(?:to|new|total)\b/i.test(reply);
+  const isDifference = /\b(?:by|size|difference)\b/i.test(reply);
+  return isTarget === isDifference ? null : isTarget ? 'target' : 'difference';
 }
 
 /** Reads the amount for one change from the words the model quoted for it. */
-function findAmount({ field, operation, value, quote }: ProposedChange, sources: Source[]): Amount {
+function findAmount(
+  { field, operation, value, quote }: ProposedChange,
+  now: Source,
+  pending: Source | null,
+): Amount {
+  const sources = pending ? [now, pending] : [now];
   const source = sources.find((one) => one.quotes(quote));
   if (!source) throw new NeedsAnswer('change_unclear');
   const named = fieldsNamed(quote);
@@ -283,6 +381,9 @@ function findAmount({ field, operation, value, quote }: ProposedChange, sources:
     throw new NeedsAnswer('income_type_unclear');
   }
 
+  if (field === 'rentMonthly' && RENT_PAID.test(source.text) && !RENT_RECEIVED.test(source.text)) {
+    throw new NeedsAnswer('rent_paid');
+  }
   // Lenders count a card's limit. Paying off what is owed on it changes nothing.
   if (field === 'cardLimits' && CARD_BALANCE.test(quote) && !/\b(?:clos|cancel|limit)/i.test(quote)) {
     throw new NeedsAnswer('card_balance');
@@ -293,7 +394,7 @@ function findAmount({ field, operation, value, quote }: ProposedChange, sources:
     // "The tenants moved out" gives no number, and can only mean none are left.
     const isNone = operation === 'set' && value === 0 && !NO_AMOUNT_GIVEN.test(quote);
     if (!isNone) throw new NeedsAnswer('change_unclear');
-    return { value: new Decimal(0), entered: null, mention: null };
+    return { value: new Decimal(0), entered: null, mention: null, isSettled: false };
   }
   // The calculator counts whole years, so "24 months" may arrive as 24 or as 2.
   const inYears = (mention: NumberMention) => field === 'termYears' && mention.inMonths;
@@ -309,31 +410,40 @@ function findAmount({ field, operation, value, quote }: ProposedChange, sources:
     return names.length === 0 || names.includes(field);
   });
   if (beside.length === 0) throw new NeedsAnswer('part_unmatched', quote);
+  const settled = source === pending ? meaningIn(now.text) : null;
+  const isSettled = settled !== null;
   const mention = beside.find((one) => {
-    if (operation === 'set') return one.meaning !== 'difference';
-    if (one.meaning === 'target') return false;
+    const meaning = settled ?? one.meaning;
+    if (operation === 'set') return meaning !== 'difference';
+    if (meaning === 'target') return false;
     return one.direction === null || one.direction === (operation.startsWith('increase') ? 'up' : 'down');
   });
   if (!mention) throw new NeedsAnswer('to_or_by');
+  if (mention.negative) throw new NeedsAnswer('negative_amount');
   source.used.add(mention);
 
   if (inYears(mention)) {
     const years = mention.value.div(12);
     if (!years.isInteger()) throw new NeedsAnswer('whole_years');
-    return { value: years, entered: null, mention };
+    return { value: years, entered: null, mention, isSettled };
   }
   if (isPeriodField(field) && !mention.percent && mention.period && mention.period !== COUNTED_PER[field]) {
     if (mention.period === 'other') throw new NeedsAnswer('period_unclear');
     const entered = { amount: mention.value.toFixed(), per: mention.period };
-    return { value: mention.value, entered, mention };
+    return { value: mention.value, entered, mention, isSettled };
   }
-  return { value: mention.value, entered: null, mention };
+  return { value: mention.value, entered: null, mention, isSettled };
 }
 
 /** The hoped-for loan has to be a number the user wrote. */
-function findTarget(proposal: CalculateArguments, sources: Source[]): Decimal | null {
+function findTarget(proposal: CalculateArguments, sources: Source[], past: Source[]): Decimal | null {
   const { target_loan: proposed, question_type: type } = proposal;
-  for (const source of proposed === undefined ? [] : sources) {
+  // "And $900,000?" names a new loan, so an earlier one must not stand in for it.
+  const hasOwnAmount = sources.some(({ mentions, used }) =>
+    mentions.some((one) => one.isAmount && !one.percent && !used.has(one)),
+  );
+  const places = hasOwnAmount ? sources : [...sources, ...past];
+  for (const source of proposed === undefined ? [] : places) {
     const mention = source.mentions.find(
       (one) => !one.percent && !source.used.has(one) && one.value.eq(proposed!),
     );

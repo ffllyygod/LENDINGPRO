@@ -22,9 +22,9 @@ export function previousQuestion(
 ): PreviousQuestion | null {
   const last = entries.findLast(({ answer }) => answer !== null && answer.kind !== 'decline');
   if (!last?.answer) return null;
-  const { kind, continuesFrom, variant } = last.answer;
+  const { next, variant } = last.answer;
   const isOnScreen = [last.basis, variant].some((shown) => shown && sameResults(shown, calculation));
-  return isOnScreen ? { question: last.question, answered: kind !== 'clarify', inputs: continuesFrom } : null;
+  return isOnScreen ? next : null;
 }
 
 /** A round amount above what any lender offers now. */

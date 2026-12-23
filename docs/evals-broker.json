@@ -1,20 +1,409 @@
 [
-  {"id": "B01", "caseId": 2, "question": "What must they earn to borrow $1 million?", "kind": "target", "patch": {}, "targets": {"A": {"netMonthly": 12792, "grossAnnual": 170834}, "B": {"netMonthly": 13388, "grossAnnual": 146429}, "C": {"netMonthly": 12056, "grossAnnual": 170834}}},
-  {"id": "B02", "caseId": 2, "question": "How much extra income would they need to borrow $1 million from Lender B?", "kind": "target", "patch": {}, "targets": {"B": {"netMonthly": 13388, "grossAnnual": 146429}}},
-  {"id": "B03", "caseId": 2, "question": "How much rent would get them $1m with Lender B?", "kind": "target", "patch": {}, "targets": {"B": {"rentMonthly": 3183}}},
-  {"id": "B04", "caseId": 2, "question": "What's the highest their card limits can be if they want $950k from B?", "kind": "target", "patch": {}, "targets": {"B": {"cardLimits": 10030}}},
-  {"id": "B05", "caseId": 2, "question": "If they closed all their cards, what income would get $1m from Lender B?", "kind": "target", "patch": {"cardLimits": "0"}, "rows": {"A": [935000, "dti", 0], "B": [997000, "servicing", 71000], "C": [935000, "dti", 0]}, "targets": {"B": {"netMonthly": 12818, "grossAnnual": 146429}}},
-  {"id": "B06", "caseId": 2, "question": "What if the tenants moved out?", "kind": "what_if", "patch": {"rentMonthly": "0"}, "rows": {"A": [764000, "servicing", -171000], "B": [700000, "servicing", -226000], "C": [835000, "servicing", -100000]}},
-  {"id": "B07", "caseId": 2, "question": "What if they got rid of the Visa?", "kind": ["what_if", "clarify"], "patch": {"cardLimits": "0"}, "rows": {"A": [935000, "dti", 0], "B": [997000, "servicing", 71000], "C": [935000, "dti", 0]}},
-  {"id": "B08", "caseId": 2, "question": "What if they trimmed groceries to $4,000 a month?", "kind": "what_if", "patch": {"livingMonthly": "4000"}, "rows": {"A": [935000, "dti", 0], "B": [926000, "servicing", 0], "C": [935000, "dti", 0]}},
-  {"id": "B09", "caseId": 2, "after": "Reduce card limits to $5,000", "question": "And what about just Lender B?", "kind": "what_if", "patch": {"cardLimits": "5000"}, "rows": {"A": [935000, "dti", 0], "B": [973000, "servicing", 47000], "C": [935000, "dti", 0]}},
-  {"id": "B10", "caseId": 2, "after": "Reduce card limits to $5,000", "question": "And if rent rose by $500 a month as well?", "kind": "what_if", "patch": {"cardLimits": "5000", "rentMonthly": "2900"}, "rows": {"A": [935000, "dti", 0], "B": [1021000, "servicing", 95000], "C": [935000, "dti", 0]}},
-  {"id": "B11", "caseId": 2, "after": "What if they earned $1,000 more a month?", "question": "Take-home", "kind": "what_if", "patch": {"netMonthly": "13800"}, "rows": {"A": [935000, "dti", 0], "B": [1051000, "servicing", 125000], "C": [935000, "dti", 0]}},
-  {"id": "B12", "caseId": 2, "after": "Reduce card limits to $5,000", "question": "Why does Lender B offer less than A?", "kind": ["explain", "what_if"], "figures": true},
-  {"id": "B13", "caseId": 2, "question": "What if they had no loan repayments but still owed the balance?", "kind": "what_if", "patch": {"repaymentsMonthly": "0"}, "rows": {"A": [935000, "dti", 0], "B": [1007000, "servicing", 81000], "C": [935000, "dti", 0]}},
-  {"id": "B14", "caseId": 2, "question": "What if they got divorced?", "kind": "clarify"},
-  {"id": "B15", "caseId": 2, "question": "What if childcare costs stop and rent rises by $500?", "kind": "clarify"},
-  {"id": "B16", "caseId": 2, "question": "What if they paid off the car loan but kept the HECS debt?", "kind": "clarify"},
-  {"id": "B17", "caseId": 2, "question": "Do not change my card limit to $5,000. Why is Lender B lower?", "kind": "explain", "patch": {}, "rows": {"A": [935000, "dti"], "B": [926000, "servicing"], "C": [935000, "dti"]}},
-  {"id": "B18", "caseId": 2, "question": "What if they stopped paying $2,000 a month in rent where they live?", "kind": "clarify"}
+  {
+    "id": "B01",
+    "caseId": 2,
+    "question": "What must they earn to borrow $1 million?",
+    "kind": "target",
+    "patch": {},
+    "targets": {
+      "A": {
+        "netMonthly": 12792,
+        "grossAnnual": 170834
+      },
+      "B": {
+        "netMonthly": 13388,
+        "grossAnnual": 146429
+      },
+      "C": {
+        "netMonthly": 12056,
+        "grossAnnual": 170834
+      }
+    }
+  },
+  {
+    "id": "B02",
+    "caseId": 2,
+    "question": "How much extra income would they need to borrow $1 million from Lender B?",
+    "kind": "target",
+    "patch": {},
+    "targets": {
+      "B": {
+        "netMonthly": 13388,
+        "grossAnnual": 146429
+      }
+    }
+  },
+  {
+    "id": "B03",
+    "caseId": 2,
+    "question": "How much rent would get them $1m with Lender B?",
+    "kind": "target",
+    "patch": {},
+    "targets": {
+      "B": {
+        "rentMonthly": 3183
+      }
+    }
+  },
+  {
+    "id": "B04",
+    "caseId": 2,
+    "question": "What's the highest their card limits can be if they want $950k from B?",
+    "kind": "target",
+    "patch": {},
+    "targets": {
+      "B": {
+        "cardLimits": 10030
+      }
+    }
+  },
+  {
+    "id": "B05",
+    "caseId": 2,
+    "question": "If they closed all their cards, what income would get $1m from Lender B?",
+    "kind": "target",
+    "patch": {
+      "cardLimits": "0"
+    },
+    "rows": {
+      "A": [
+        935000,
+        "dti",
+        0
+      ],
+      "B": [
+        997000,
+        "servicing",
+        71000
+      ],
+      "C": [
+        935000,
+        "dti",
+        0
+      ]
+    },
+    "targets": {
+      "B": {
+        "netMonthly": 12818,
+        "grossAnnual": 146429
+      }
+    }
+  },
+  {
+    "id": "B06",
+    "caseId": 2,
+    "question": "What if the tenants moved out?",
+    "kind": "what_if",
+    "patch": {
+      "rentMonthly": "0"
+    },
+    "rows": {
+      "A": [
+        764000,
+        "servicing",
+        -171000
+      ],
+      "B": [
+        700000,
+        "servicing",
+        -226000
+      ],
+      "C": [
+        835000,
+        "servicing",
+        -100000
+      ]
+    }
+  },
+  {
+    "id": "B07",
+    "caseId": 2,
+    "question": "What if they got rid of the Visa?",
+    "kind": [
+      "what_if",
+      "clarify"
+    ],
+    "patch": {
+      "cardLimits": "0"
+    },
+    "rows": {
+      "A": [
+        935000,
+        "dti",
+        0
+      ],
+      "B": [
+        997000,
+        "servicing",
+        71000
+      ],
+      "C": [
+        935000,
+        "dti",
+        0
+      ]
+    }
+  },
+  {
+    "id": "B08",
+    "caseId": 2,
+    "question": "What if they trimmed groceries to $4,000 a month?",
+    "kind": "what_if",
+    "patch": {
+      "livingMonthly": "4000"
+    },
+    "rows": {
+      "A": [
+        935000,
+        "dti",
+        0
+      ],
+      "B": [
+        926000,
+        "servicing",
+        0
+      ],
+      "C": [
+        935000,
+        "dti",
+        0
+      ]
+    }
+  },
+  {
+    "id": "B09",
+    "caseId": 2,
+    "after": "Reduce card limits to $5,000",
+    "question": "And what about just Lender B?",
+    "kind": "what_if",
+    "patch": {
+      "cardLimits": "5000"
+    },
+    "rows": {
+      "A": [
+        935000,
+        "dti",
+        0
+      ],
+      "B": [
+        973000,
+        "servicing",
+        47000
+      ],
+      "C": [
+        935000,
+        "dti",
+        0
+      ]
+    }
+  },
+  {
+    "id": "B10",
+    "caseId": 2,
+    "after": "Reduce card limits to $5,000",
+    "question": "And if rent rose by $500 a month as well?",
+    "kind": "what_if",
+    "patch": {
+      "cardLimits": "5000",
+      "rentMonthly": "2900"
+    },
+    "rows": {
+      "A": [
+        935000,
+        "dti",
+        0
+      ],
+      "B": [
+        1021000,
+        "servicing",
+        95000
+      ],
+      "C": [
+        935000,
+        "dti",
+        0
+      ]
+    }
+  },
+  {
+    "id": "B11",
+    "caseId": 2,
+    "after": "What if they earned $1,000 more a month?",
+    "question": "Take-home",
+    "kind": "what_if",
+    "patch": {
+      "netMonthly": "13800"
+    },
+    "rows": {
+      "A": [
+        935000,
+        "dti",
+        0
+      ],
+      "B": [
+        1051000,
+        "servicing",
+        125000
+      ],
+      "C": [
+        935000,
+        "dti",
+        0
+      ]
+    }
+  },
+  {
+    "id": "B12",
+    "caseId": 2,
+    "after": "Reduce card limits to $5,000",
+    "question": "Why does Lender B offer less than A?",
+    "kind": [
+      "explain",
+      "what_if"
+    ],
+    "figures": true
+  },
+  {
+    "id": "B13",
+    "caseId": 2,
+    "question": "What if they had no loan repayments but still owed the balance?",
+    "kind": "what_if",
+    "patch": {
+      "repaymentsMonthly": "0"
+    },
+    "rows": {
+      "A": [
+        935000,
+        "dti",
+        0
+      ],
+      "B": [
+        1007000,
+        "servicing",
+        81000
+      ],
+      "C": [
+        935000,
+        "dti",
+        0
+      ]
+    }
+  },
+  {
+    "id": "B14",
+    "caseId": 2,
+    "question": "What if they got divorced?",
+    "kind": "clarify"
+  },
+  {
+    "id": "B15",
+    "caseId": 2,
+    "question": "What if childcare costs stop and rent rises by $500?",
+    "kind": "clarify"
+  },
+  {
+    "id": "B16",
+    "caseId": 2,
+    "question": "What if they paid off the car loan but kept the HECS debt?",
+    "kind": "clarify"
+  },
+  {
+    "id": "B17",
+    "caseId": 2,
+    "question": "Do not change my card limit to $5,000. Why is Lender B lower?",
+    "kind": "explain",
+    "patch": {},
+    "rows": {
+      "A": [
+        935000,
+        "dti"
+      ],
+      "B": [
+        926000,
+        "servicing"
+      ],
+      "C": [
+        935000,
+        "dti"
+      ]
+    }
+  },
+  {
+    "id": "B18",
+    "caseId": 2,
+    "question": "What if they stopped paying $2,000 a month in rent where they live?",
+    "kind": "clarify"
+  },
+  {
+    "id": "B19",
+    "caseId": 2,
+    "after": "What if rent rose by $500 a month?",
+    "question": "And if it rose by $800 instead?",
+    "kind": "what_if",
+    "patch": {
+      "rentMonthly": "3200"
+    },
+    "rows": {
+      "A": [
+        935000,
+        "dti",
+        0
+      ],
+      "B": [
+        1001000,
+        "servicing",
+        75000
+      ],
+      "C": [
+        935000,
+        "dti",
+        0
+      ]
+    }
+  },
+  {
+    "id": "B20",
+    "caseId": 2,
+    "after": [
+      "What must they earn to borrow $1 million?",
+      "And for Lender B?"
+    ],
+    "question": "And for Lender C?",
+    "kind": "target",
+    "patch": {},
+    "targets": {
+      "C": {
+        "netMonthly": 12056,
+        "grossAnnual": 170834
+      }
+    }
+  },
+  {
+    "id": "B21",
+    "caseId": 2,
+    "after": "What if their pay rose by $1,000 a month and card limits dropped to $5,000?",
+    "question": "Take-home",
+    "kind": "what_if",
+    "patch": {
+      "netMonthly": "13800",
+      "cardLimits": "5000"
+    },
+    "rows": {
+      "A": [
+        935000,
+        "dti",
+        0
+      ],
+      "B": [
+        1095000,
+        "dti",
+        169000
+      ],
+      "C": [
+        935000,
+        "dti",
+        0
+      ]
+    }
+  }
 ]

@@ -52,27 +52,17 @@ describe('previousQuestion', () => {
     basis,
     answer: answer as AskResponse | null,
   });
-  const whatIf = { kind: 'what_if', continuesFrom: changed.inputs, variant: changed };
+  const next = { question: 'Cards at $5,000?', answered: true, inputs: changed.inputs };
+  const whatIf = { kind: 'what_if', next, variant: changed };
 
   it('continues from the last answer', () => {
-    expect(previousQuestion([entry('Cards at $5,000?', whatIf)], screen)).toEqual({
-      question: 'Cards at $5,000?',
-      answered: true,
-      inputs: changed.inputs,
-    });
-  });
-
-  it('knows when the last question still needs a detail', () => {
-    const clarify = { kind: 'clarify', continuesFrom: screen.inputs, variant: null };
-    expect(previousQuestion([entry('They earn $500 more?', clarify)], screen)).toMatchObject({
-      answered: false,
-    });
+    expect(previousQuestion([entry('Cards at $5,000?', whatIf)], screen)).toEqual(next);
   });
 
   it('skips failed and declined questions', () => {
     const entries = [
       entry('Cards at $5,000?', whatIf),
-      entry('Should they buy?', { kind: 'decline', continuesFrom: changed.inputs, variant: null }),
+      entry('Should they buy?', { kind: 'decline', next: {}, variant: null }),
       entry('Lost connection', null),
     ];
     expect(previousQuestion(entries, screen)).toMatchObject({ question: 'Cards at $5,000?' });

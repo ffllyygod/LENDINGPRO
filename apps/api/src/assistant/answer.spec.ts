@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { ALL_RULES, CASE_1, CASE_2, CASE_3 } from '../../test/fixtures.ts';
 import { compareLenders } from '../calculations/calculate.ts';
 import type { CalculationResponse, ScenarioInputs } from '../contracts.ts';
-import { answerTarget, constraints, explain, whatIf } from './answer.ts';
+import { answerTarget, constraints, continued, explain, whatIf } from './answer.ts';
 import { workBackwards } from '../calculations/work-backwards.ts';
 import { clarify } from './replies.ts';
 import { numberMentions } from './question.ts';
@@ -26,6 +26,14 @@ const test = (base: ScenarioInputs, patch: Partial<ScenarioInputs>) => {
 };
 const changes = (answer: { lenders: { lenderKey: string; change: string }[] }) =>
   Object.fromEntries(answer.lenders.map(({ lenderKey, change }) => [lenderKey, Number(change)]));
+
+it('points out a number that was not used, even when nothing changes', () => {
+  const now = calculate(CASE_2);
+  const notes = [{ type: 'number_unused' as const, amount: '900' }];
+  const answer = continued(explain(now, ['B']), { before: now, after: now, changes: [], notes });
+  expect(answer.notes).toContain('$900 in your question wasn’t used as a change.');
+  expect(answer).toMatchObject({ kind: 'explain', variant: null });
+});
 
 describe('explain', () => {
   it('corrects a wrong premise about who leads', () => {

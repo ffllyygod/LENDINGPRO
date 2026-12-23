@@ -21,7 +21,7 @@ async function ask(page: Page, question: string) {
 /** Answers as if the question had set card limits to $5,000. */
 async function answerWithSmallerCards(page: Page, waitFor: Promise<void> = Promise.resolve()) {
   await page.route(QUESTIONS, async (route) => {
-    const { inputs } = route.request().postDataJSON() as { inputs: Record<string, unknown> };
+    const { question, inputs } = route.request().postDataJSON() as AskRequest;
     const calculate = async (data: object) =>
       (await (await page.request.post('/api/calculations', { data })).json()) as CalculationResponse;
     const before = await calculate(inputs);
@@ -39,7 +39,7 @@ async function answerWithSmallerCards(page: Page, waitFor: Promise<void> = Promi
       highestChange: '38000',
       experiments: [],
       targets: [],
-      continuesFrom: variant.inputs,
+      next: { question, answered: true, inputs: variant.inputs },
       suggestions: [],
       trace: {
         tool: 'calculate_borrowing_power',
@@ -101,7 +101,7 @@ test('sends the last question along, so that a follow-up continues from it', asy
 
 test('shows what each lender would need for a target loan', async ({ page }) => {
   await page.route(QUESTIONS, (route) => {
-    const { inputs } = route.request().postDataJSON() as AskRequest;
+    const { question, inputs } = route.request().postDataJSON() as AskRequest;
     const need = (field: 'netMonthly' | 'grossAnnual', current: string, needed: string, change: string) => ({
       field,
       current,
@@ -126,7 +126,7 @@ test('shows what each lender would need for a target loan', async ({ page }) => 
           needs: [need('netMonthly', '12800', '13388', '588'), need('grossAnnual', '160000', '146429', '0')],
         },
       ],
-      continuesFrom: inputs,
+      next: { question, answered: true, inputs },
       suggestions: [],
       trace: {
         tool: 'calculate_borrowing_power',

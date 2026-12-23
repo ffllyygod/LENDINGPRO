@@ -27,7 +27,7 @@ interface EvalCase {
   id: string;
   caseId: number;
   /** Asked first, so that the question continues from its answer. */
-  after?: string;
+  after?: string | string[];
   question: string;
   /** Several kinds are listed when more than one is a fair reading. */
   kind: AnswerKind | AnswerKind[];
@@ -152,10 +152,9 @@ async function main(): Promise<void> {
       const asker = { session: one.id, address: one.id, signal: new AbortController().signal };
       const request = { inputs, rulesVersion: baseline.rulesVersion };
       let previous: PreviousQuestion | undefined;
-      if (one.after) {
-        const first = await assistant.ask({ ...request, question: one.after }, asker);
-        const answered = first.kind !== 'clarify';
-        previous = { question: one.after, answered, inputs: first.continuesFrom };
+      for (const question of [one.after ?? []].flat()) {
+        const earlier = await assistant.ask({ ...request, question, ...(previous && { previous }) }, asker);
+        previous = earlier.next;
         await sleep(GAP_MS);
       }
       const answer = await assistant.ask(

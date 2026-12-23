@@ -3,7 +3,7 @@ import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { QUESTIONS_PER_SESSION } from '../src/assistant/assistant.service.ts';
 import { MAX_ATTEMPTS } from '../src/assistant/provider-router.ts';
-import type { AskResponse, CalculationResponse } from '../src/contracts.ts';
+import type { AskResponse, CalculationResponse, PreviousQuestion } from '../src/contracts.ts';
 import type { PrismaService } from '../src/prisma/prisma.service.ts';
 import { createApp, seed } from './app.ts';
 import { CASE_2 } from './fixtures.ts';
@@ -92,10 +92,9 @@ describe('POST /api/assistant/questions', () => {
     const first = 'Reduce card limits to $5,000';
     const askSecond = async (question: string, args: object) => {
       respondWith(() => modelCalls(calculate(cardChange)));
-      const { continuesFrom } = (await ask(first).set('X-Forwarded-For', '203.0.113.151'))
+      const { next: previous } = (await ask(first).set('X-Forwarded-For', '203.0.113.151'))
         .body as AskResponse;
       respondWith(() => modelCalls(calculate(args)));
-      const previous = { question: first, answered: true, inputs: continuesFrom };
       return (await ask(question, { body: { previous } }).set('X-Forwarded-For', '203.0.113.151'))
         .body as AskResponse;
     };
@@ -116,6 +115,64 @@ describe('POST /api/assistant/questions', () => {
       const body = await askSecond('Why does Lender B offer less?', { question_type: 'explain_result' });
       expect(body).toMatchObject({ kind: 'explain', changes: [], variant: null });
       expect(body.notes.join(' ')).toContain('without the change from your last question');
+    });
+
+    it('answers about the screen once the change was put there', async () => {
+      respondWith(() => modelCalls(calculate(cardChange)));
+      const { next: previous } = (await ask(first).set('X-Forwarded-For', '203.0.113.153'))
+        .body as AskResponse;
+      respondWith(() =>
+        modelCalls(calculate({ question_type: 'test_change', follows_on: true, lenders: ['Lender B'] })),
+      );
+      const response = await ask('And for Lender B?', { body: { previous, inputs: previous.inputs } }).set(
+        'X-Forwarded-For',
+        '203.0.113.153',
+      );
+      const body = response.body as AskResponse;
+      expect(body).toMatchObject({ kind: 'explain', changes: [] });
+      expect(body.answer.join(' ')).toContain('$973,000');
+    });
+
+    it('remembers what a chain of follow-ups is about', async () => {
+      const forLender = async (question: string, name: string, previous?: PreviousQuestion) => {
+        const args = { question_type: 'work_backwards', target_loan: 1_000_000, lenders: [name] };
+        respondWith(() => modelCalls(calculate({ ...args, follows_on: Boolean(previous) })));
+        const call = ask(question, previous ? { body: { previous } } : {});
+        return (await call.set('X-Forwarded-For', '203.0.113.154')).body as AskResponse;
+      };
+      const start = await forLender('What must they earn to borrow $1 million from Lender A?', 'Lender A');
+      const second = await forLender('And for Lender B?', 'Lender B', start.next);
+      const third = await forLender('And for Lender C?', 'Lender C', second.next);
+      expect(third).toMatchObject({ kind: 'target', targets: [{ lenderName: 'Lender C' }] });
+      expect(third.next.earlier).toContain('$1 million');
+      expect(sent.at(-1)!.body).toContain('Earlier questions (answered): What must they earn');
+    });
+
+    it('keeps a question and the replies to it together until it is answered', async () => {
+      const say = async (question: string, reason: string, previous?: PreviousQuestion) => {
+        const follows_on = Boolean(previous);
+        respondWith(() => modelCalls({ name: 'respond_without_numbers', arguments: { reason, follows_on } }));
+        const call = ask(question, previous ? { body: { previous } } : {});
+        return ((await call.set('X-Forwarded-For', '203.0.113.155')).body as AskResponse).next;
+      };
+      const asked = await say('What if they earned $1,000 more?', 'income_type_unclear');
+      expect(asked).toMatchObject({ answered: false, inputs: CASE_2 });
+      const still = await say('A month', 'income_type_unclear', asked);
+      expect(still.question).toBe('What if they earned $1,000 more?\nA month');
+      expect(still.earlier).toBeUndefined();
+      // A new question leaves the old one behind.
+      const moved = { ...still, inputs: { ...CASE_2, cardLimits: '0' } };
+      const args = { reason: 'household_unclear', follows_on: false };
+      respondWith(() => modelCalls({ name: 'respond_without_numbers', arguments: args }));
+      const response = await ask('What if they divorced?', { body: { previous: moved } }).set(
+        'X-Forwarded-For',
+        '203.0.113.155',
+      );
+      expect((response.body as AskResponse).next).toEqual({
+        question: 'What if they divorced?',
+        answered: false,
+        inputs: CASE_2,
+      });
     });
 
     it('checks the earlier details like any other input', async () => {

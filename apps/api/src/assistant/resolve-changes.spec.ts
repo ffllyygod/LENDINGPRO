@@ -645,34 +645,156 @@ describe('wording without a list of known phrases', () => {
   });
 });
 
+describe('rent', () => {
+  const rent = (question: string, operation: Change['operation'], value: number) =>
+    patchOf(test(question, { changes: [change('rentMonthly', operation, value)] }));
+
+  it.each([
+    'What if they stopped paying $2,000 a month in rent where they live?',
+    'What if they paid $2,000 less rent?',
+    'What if the rent they pay fell by $2,000?',
+  ])('that the client pays is not income: %s', (question) => {
+    expect(rent(question, 'decrease_by', 2000)).toBe('rent_paid');
+  });
+
+  it('that a tenant pays is income', () => {
+    expect(rent('What if the tenant paid $200 more rent?', 'increase_by', 200)).toEqual({
+      rentMonthly: '2600',
+    });
+  });
+});
+
 describe('follow-up questions', () => {
-  const start: ScenarioInputs = { ...CASE_2, cardLimits: '5000' };
+  const RENT_UP = { question: 'What if rent rose by $500?', answered: true };
+  const WITH_RENT: ScenarioInputs = { ...CASE_2, rentMonthly: '2900' };
   const follow = (
     question: string,
-    previous: { question: string; answered: boolean },
+    previous: { question: string; answered: boolean; earlier?: string },
     args: Partial<CalculateArguments>,
+    start: ScenarioInputs = previous.answered ? WITH_RENT : CASE_2,
   ) => {
     const proposal = { question_type: 'test_change', follows_on: true, ...args } as CalculateArguments;
-    return resolveChanges(proposal, { question, previous, start, isChanged: true });
+    const result = resolveChanges(proposal, { question, previous, start, screen: CASE_2 });
+    return { ...result, start: CASE_2 };
   };
-  const answered = { question: 'What if card limits fell by $10,000?', answered: true };
 
-  it('adds a change to the one before', () => {
-    const changes = [change('rentMonthly', 'increase_by', 500, 'rent rose by $500')];
-    expect(follow('And if rent rose by $500 too?', answered, { changes })).toMatchObject({
-      inputs: { cardLimits: '5000', rentMonthly: '2900' },
+  it('adds a change to another detail to the one before', () => {
+    const changes = [change('cardLimits', 'set', 5000, 'card limits fell to $5,000')];
+    const result = follow('And if card limits fell to $5,000?', RENT_UP, { changes });
+    expect(patchOf(result)).toEqual({ rentMonthly: '2900', cardLimits: '5000' });
+    expect(result).toMatchObject({ keepsChange: true });
+  });
+
+  it.each<[string, string]>([
+    ['And if it rose by $800 instead?', '3200'],
+    ['What about $800?', '3200'],
+    ['And if rent rose by another $800?', '3700'],
+    ['And if rent rose by $800 on top?', '3700'],
+  ])('replaces the earlier amount unless asked to add: %s', (question, rent) => {
+    const changes = [change('rentMonthly', 'increase_by', 800, question)];
+    const result = follow(question, RENT_UP, { changes });
+    expect(patchOf(result)).toEqual({ rentMonthly: rent });
+    const replaced = { type: 'replaced', fields: ['rentMonthly'] };
+    expect(result.ok && result.notes).toEqual(rent === '3200' ? [replaced] : []);
+  });
+
+  it('drops the earlier change for "instead", and returns to the amount as it was typed', () => {
+    const typed = { rentMonthly: { amount: '600', per: 'week' } } as const;
+    const screen: ScenarioInputs = { ...CASE_2, rentMonthly: '2600', enteredAs: typed };
+    const proposal = {
+      question_type: 'test_change',
+      changes: [change('cardLimits', 'set', 0, 'closed the cards')],
+    } as CalculateArguments;
+    const start = { ...screen, rentMonthly: '3100', enteredAs: {} };
+    const question = 'What if they closed the cards instead?';
+    expect(resolveChanges(proposal, { question, previous: RENT_UP, start, screen })).toMatchObject({
+      inputs: { rentMonthly: '2600', cardLimits: '0', enteredAs: typed },
+      keepsChange: false,
+      notes: [{ type: 'replaced', fields: ['rentMonthly'] }],
     });
   });
 
   it('never applies an answered change twice', () => {
-    const changes = [change('cardLimits', 'decrease_by', 10000, 'card limits fell by $10,000')];
-    expect(follow('And for Lender B?', answered, { changes })).toMatchObject({ inputs: start });
+    const changes = [change('rentMonthly', 'increase_by', 500, 'rent rose by $500')];
+    expect(patchOf(follow('And for Lender B?', RENT_UP, { changes }))).toEqual({ rentMonthly: '2900' });
+    const chained = { question: 'And for Lender A?', answered: true, earlier: RENT_UP.question };
+    expect(patchOf(follow('And for Lender B?', chained, { changes }))).toEqual({ rentMonthly: '2900' });
   });
 
-  it('uses the amount from a question that still needed a detail', () => {
-    const previous = { question: 'What if they earned $1,000 more a month?', answered: false };
-    const changes = [change('netMonthly', 'increase_by', 1000, 'earned $1,000 more a month')];
-    expect(follow('Take-home', previous, { changes })).toMatchObject({ inputs: { netMonthly: '13800' } });
+  it('knows that a loan was already paid off', () => {
+    const paid = { ...CASE_2, loanBalances: '0', repaymentsMonthly: '0' };
+    const previous = { question: 'What if they paid off the car loan?', answered: true };
+    const result = follow('And for Lender B?', previous, { pay_off_existing_loans: true }, paid);
+    expect(patchOf(result)).toEqual({ loanBalances: '0', repaymentsMonthly: '0' });
+  });
+
+  it('asks when the model leaves out the new change', () => {
+    expect(patchOf(follow('And without the credit cards?', RENT_UP, {}))).toBe('change_unclear');
+    const explain = { question_type: 'explain_result' as const };
+    expect(patchOf(follow('And without the credit cards?', RENT_UP, explain))).toBe('change_unclear');
+  });
+
+  it('allows a follow-up that changes nothing', () => {
+    expect(follow('And for Lender B?', RENT_UP, {}, CASE_2)).toMatchObject({
+      hasChanges: false,
+      keepsChange: false,
+    });
+  });
+});
+
+describe('a reply to a question from the assistant', () => {
+  const reply = (
+    question: string,
+    asked: string,
+    changes: Change[],
+    more: Partial<CalculateArguments> = {},
+  ) => {
+    const proposal = {
+      question_type: 'test_change',
+      follows_on: true,
+      changes,
+      ...more,
+    } as CalculateArguments;
+    const previous = { question: asked, answered: false };
+    return { ...resolveChanges(proposal, { question, previous, start: CASE_2 }), start: CASE_2 };
+  };
+  const PAY = 'What if their pay rose by $1,000 and card limits dropped to $5,000?';
+  const pay = change('netMonthly', 'increase_by', 1000, 'pay rose by $1,000');
+
+  it('uses the amounts that were waiting', () => {
+    const cards = change('cardLimits', 'set', 5000, 'card limits dropped to $5,000');
+    expect(patchOf(reply('Take-home', PAY, [pay, cards]))).toEqual({
+      netMonthly: '13800',
+      cardLimits: '5000',
+    });
+  });
+
+  it('never drops the rest of the first question quietly', () => {
+    expect(reply('Take-home', PAY, [pay])).toMatchObject({ reason: 'part_unmatched', detail: '$5,000' });
+    const own = change('netMonthly', 'increase_by', 900, 'take-home, by $900');
+    expect(reply('take-home, by $900', PAY, [own])).toMatchObject({
+      inputs: { netMonthly: '13700' },
+      notes: [
+        { type: 'part_unused', text: '$1,000' },
+        { type: 'part_unused', text: '$5,000' },
+      ],
+    });
+    const all = { pay_off_existing_loans: true };
+    expect(patchOf(reply('Yes', 'What if they paid off one of the loans?', [], all))).toBe('part_of_loan');
+    expect(patchOf(reply('All of them', 'What if they paid off some of the loans?', [], all))).toEqual({
+      loanBalances: '0',
+      repaymentsMonthly: '0',
+    });
+  });
+
+  it('settles "to" or "by"', () => {
+    const asked = 'Increase card limits to $5,000';
+    const to = change('cardLimits', 'set', 5000, asked);
+    const by = change('cardLimits', 'increase_by', 5000, asked);
+    expect(patchOf(reply('Yes', asked, [to]))).toBe('to_or_by');
+    expect(patchOf(reply('The new amount', asked, [to]))).toEqual({ cardLimits: '5000' });
+    expect(patchOf(reply('The size of the change', asked, [by]))).toEqual({ cardLimits: '20000' });
+    expect(patchOf(reply('The size of the change', asked, [to]))).toBe('to_or_by');
   });
 });
 
@@ -690,6 +812,19 @@ describe('a target loan', () => {
   it('is asked for when it is missing or invented', () => {
     expect(patchOf(test('What must they earn to borrow more?', backwards))).toBe('target_unclear');
     expect(patchOf(test(question, { ...backwards, target_loan: 900_000 }))).toBe('target_unclear');
+  });
+
+  it('is kept for a follow-up, unless that one names another loan', () => {
+    const previous = { question: 'And for Lender B?', answered: true, earlier: question };
+    const next = (text: string, target_loan: number) =>
+      resolveChanges({ ...backwards, target_loan } as CalculateArguments, {
+        question: text,
+        previous,
+        start: CASE_2,
+      });
+    expect(next('And for Lender C?', 1_000_000)).toMatchObject({ target: new Decimal(1_000_000) });
+    expect(next('And $900,000?', 900_000)).toMatchObject({ target: new Decimal(900_000) });
+    expect(next('And $900,000?', 1_000_000)).toMatchObject({ reason: 'target_unclear' });
   });
 
   it('can start from a change', () => {
