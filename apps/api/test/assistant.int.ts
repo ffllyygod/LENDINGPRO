@@ -373,6 +373,37 @@ describe('questions in a broker’s own words', () => {
     expect((response.body as AskResponse).answer[1]).toContain('from $5,486.52 to $5,655.46 a month');
   });
 
+  // The real model repeated an earlier change with a new question.
+  it.each<[string, object, object]>([
+    [
+      'What if card limits dropped to $5,000?',
+      { cardLimits: '5000' },
+      {
+        changes: [
+          { field: 'cardLimits', operation: 'set', value: 5000, quote: 'card limits dropped to $5,000' },
+        ],
+      },
+    ],
+    [
+      'What if they paid off the car loan?',
+      { repaymentsMonthly: '0', loanBalances: '0' },
+      { pay_off_existing_loans: true },
+    ],
+    ['What if they applied as a single person?', { applicantType: 'single' }, { applicant_type: 'single' }],
+  ])('ignores a change that the model repeats from "%s"', async (before, patch, repeated) => {
+    const args = { question_type: 'work_backwards', follows_on: true, target_loan: 1_000_000, ...repeated };
+    respondWith(() => modelCalls(calculate(args)));
+    const previous = { question: before, answered: true, inputs: { ...CASE_2, ...patch } };
+    const response = await ask('What must they earn to borrow $1 million?', {
+      server: ownApp,
+      body: { previous },
+    });
+    const body = response.body as AskResponse;
+    expect(body.changes).toEqual([]);
+    expect(body.targets.find(({ lenderKey }) => lenderKey === 'B')?.needs[0]?.needed).toBe('13388');
+    expect(body.notes.join(' ')).toContain('without the change from your last question');
+  });
+
   // Seen on the live site: the model called a new question a follow-up, and
   // the reply was about a number from the question before it.
   it('answers a complete question even when the last one was never settled', async () => {

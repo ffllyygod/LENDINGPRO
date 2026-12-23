@@ -21,6 +21,10 @@
 
 **Not checked** — Safari, Firefox, a real phone and a screen reader. If the model leaves out part of a question without saying so, and that part has no number, the server cannot notice. This was not seen in these runs.
 
+**One more, found after the release** — "What must they earn to borrow $1 million?", asked right after the card question, said $208 more a month instead of $588. The model had sent the earlier card change again with the new question. The check from entry 018 then found words that were not in the new question, and gave up. The server now drops a change that only repeats the question before. Three new integration tests failed before this fix. The question sets were not run again after it.
+
+The README was also cut by about a quarter, at the owner's request.
+
 ## What this taught
 
 A rule that is right for one detail can be wrong for another. Zero rent is an ordinary answer, and zero living expenses is almost never one. Ask what each value would mean for a real client.

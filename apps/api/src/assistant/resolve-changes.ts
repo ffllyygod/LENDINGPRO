@@ -91,6 +91,8 @@ const INCOME_EVENT =
 /** "Do not change the card limit to $5,000", up to the next comma, "but" or sentence. */
 const LEFT_ALONE =
   /(?<!\bwhy )\b(?:do not|don['\u2019]t|not|without)\s+(?:chang|touch|adjust|alter|mov|reduc|lower|rais|increas|cut|drop|set)\w*\b(?:(?![.?!;]|,\s|\bbut\b).|\.(?=\d))*/gi;
+const APPLICANTS =
+  /\b(?:single|alone|solo|couple|partner|spouse|husband|wife|joint\w*|together|(?:one|both|two) (?:of them|applicants?))\b/i;
 export const fieldsNamed = (text: string): NumericField[] =>
   NUMERIC_FIELDS.filter((field) => FIELD_WORDS[field].test(text));
 
@@ -154,6 +156,31 @@ function resolve(proposal: CalculateArguments, conversation: Conversation): Reso
     keepsChange: listChanges(screen, start).length > 0,
     notes,
     target,
+  };
+}
+
+/**
+ * The proposal without what it repeats from an answered question. Models sometimes
+ * send an earlier change again. Words from neither question stay in, so that
+ * they are refused later.
+ */
+export function withoutRepeats(
+  proposal: CalculateArguments,
+  question: string,
+  previous: { question: string; earlier?: string | undefined; inputs: ScenarioInputs },
+  screen: ScenarioInputs,
+): CalculateArguments {
+  const now = new Source(question);
+  const past = new Source([previous.earlier, previous.question].filter(Boolean).join('\n'));
+  const namesLoans = fieldsNamed(question).some(isLoanField);
+  const repeatsPayoff = hasLoans(screen) && !hasLoans(previous.inputs) && !namesLoans;
+  const repeatsApplicants =
+    screen.applicantType !== previous.inputs.applicantType && !APPLICANTS.test(question);
+  return {
+    ...proposal,
+    changes: proposal.changes?.filter(({ quote }) => now.quotes(quote) || !past.quotes(quote)),
+    pay_off_existing_loans: repeatsPayoff ? undefined : proposal.pay_off_existing_loans,
+    applicant_type: repeatsApplicants ? undefined : proposal.applicant_type,
   };
 }
 
