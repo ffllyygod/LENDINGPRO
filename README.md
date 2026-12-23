@@ -6,7 +6,7 @@ A borrowing power calculator for mortgage brokers. Enter a client's details once
 
 ![Three lenders compared, with an answered question about a lower credit card limit](docs/images/comparison.png)
 
-It runs on free hosting, so the first calculation can take about a minute. The assistant uses free AI services. If it is busy, try again shortly.
+It runs on free hosting, which sleeps when nobody uses it. Regular pings keep it awake, but if it does sleep, the first calculation can take about a minute. The assistant uses free AI services. If it is busy, try again shortly.
 
 ## Try it in two minutes
 
@@ -80,6 +80,8 @@ In `apps/api/.env`, add an NVIDIA or OpenRouter key for the assistant and an `AD
 | A saved scenario keeps its rules and results | It reopens exactly as the client saw it | Rules are stored more than once |
 | No accounts. A random cookie owns saved scenarios | Accounts are outside the brief | Clearing cookies loses them |
 
+**Keeping it awake:** Render's free plan sleeps after 15 minutes without a request. cron-job.org pings the API every 10 minutes, and a [GitHub Actions schedule](.github/workflows/keep-awake.yml) is the backup. The pings use an address that does not query the database, so the free database can still sleep.
+
 If no AI provider answers within 15 seconds, the chat says so and everything else keeps working. Each AI call logs its prompt version, tools, time, tokens and cost, never the question or keys.
 
 ## Assistant evaluation
@@ -105,6 +107,7 @@ One small fix to follow-up questions came after this run. Results by question ar
 ## How I used AI tools
 
 - **What they wrote:** Codex drafted the plan. Claude Code wrote the code, tests, pipeline and this README. Separate Claude agents reviewed and tested it.
+- **How I guided them:** [`CLAUDE.md`](CLAUDE.md) sets the rules, such as "only the API calculates". Four [project skills](.claude/skills) are reusable checklists: check the calculator, audit the assistant, check a release and write the journal. Claude ran the release check before submission, and the journal follows its own skill. A general front-end design skill helped with the interface.
 - **What I decided:** the hosting, the AI providers, the design direction, how the car loan question is answered, and what to add beyond the brief.
 - **What changed after review:** "$20,000 more a year" was once added to monthly income, so now every number must be accounted for. A real rejected key did not switch to the backup, although the tests passed.
 - **What was thrown away:** a cream and serif design, a signing secret for a cookie that was already random, and a shared types package.
