@@ -1,0 +1,20 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: lendingpro
+      POSTGRES_PASSWORD: lendingpro
+      POSTGRES_DB: lendingpro
+    ports:
+      # 5440 avoids clashing with a PostgreSQL already running on 5432.
+      - '127.0.0.1:5440:5432'
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U lendingpro -d lendingpro']
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  db-data:
