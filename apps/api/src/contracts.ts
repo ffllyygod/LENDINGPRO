@@ -74,7 +74,7 @@ export interface LenderResult {
 
 export interface CalculationResponse {
   inputs: ScenarioInputs;
-  /** Changes whenever any lender rule changes. */
+  /** Changes whenever a lender rule or the formula changes. */
   rulesVersion: string;
   results: LenderResult[];
   highestMaximum: string;

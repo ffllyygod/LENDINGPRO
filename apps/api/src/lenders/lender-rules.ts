@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
+import { ENGINE_VERSION } from '../calculations/calculate.ts';
 import type { LenderRule } from '../contracts.ts';
 
 const basisPoints = z.int().min(0).max(10_000);
@@ -21,13 +22,16 @@ export const lenderRuleSchema = z.object({
 
 export interface RuleSet {
   rules: readonly LenderRule[];
-  /** Fingerprint of every rule, used to detect results based on old rules. */
+  /** Fingerprint of the rules and the formula, used to detect outdated results. */
   version: string;
 }
 
-export function toRuleSet(rules: LenderRule[]): RuleSet {
+export function toRuleSet(rules: LenderRule[], engineVersion = ENGINE_VERSION): RuleSet {
   // The schema fixes the key order, so equal rules always give an equal hash.
   const parsed = rules.map((rule) => lenderRuleSchema.parse(rule));
-  const version = createHash('sha256').update(JSON.stringify(parsed)).digest('hex').slice(0, 16);
+  const version = createHash('sha256')
+    .update(JSON.stringify([engineVersion, parsed]))
+    .digest('hex')
+    .slice(0, 16);
   return { rules: parsed, version };
 }

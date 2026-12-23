@@ -85,19 +85,59 @@ describe('POST /api/calculations', () => {
     expect((response.body as ApiError).code).toBe('lender_rules_missing');
   });
 
+  it.each([undefined, [], 'text'])('asks for a JSON object when sent %j', async (body) => {
+    const response = await post(body).expect(400);
+    expect(response.body).toEqual({ code: 'invalid_request', message: 'Send a JSON object.' });
+  });
+
+  it('keeps a client mistake as a 4xx error', async () => {
+    const response = await request(app.getHttpServer())
+      .post('/api/calculations')
+      .set('Content-Type', 'application/json; charset=foo')
+      .send('{}')
+      .expect(415);
+    expect((response.body as ApiError).code).toBe('invalid_request');
+  });
+
+  it('stops waiting for a stuck database', async () => {
+    const locked = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const blocker = prisma.$transaction(
+      async (transaction) => {
+        await transaction.$executeRaw`LOCK TABLE lender`;
+        locked.resolve();
+        await release.promise;
+      },
+      { timeout: 15_000 },
+    );
+    await locked.promise;
+    const response = await post(CASE_2).timeout(10_000);
+    release.resolve();
+    await blocker;
+    expect(response.status).toBe(503);
+    expect((response.body as ApiError).code).toBe('database_unavailable');
+  }, 15_000);
+
   it('must not be cached', async () => {
     expect((await post(CASE_2)).headers['cache-control']).toBe('no-store');
   });
 });
 
 describe('database rules', () => {
-  it('refuses to store an impossible lender rule', async () => {
-    await expect(
-      prisma.lender.update({ where: { key: 'A' }, data: { rentShareBp: 12_000 } }),
-    ).rejects.toThrow();
-    await expect(
-      prisma.lender.update({ where: { key: 'A' }, data: { maxDtiMultiple: 0 } }),
-    ).rejects.toThrow();
+  it.each([
+    `"interestRateBp" = -1`,
+    `"bufferBp" = 10001`,
+    `"rentShareBp" = 12000`,
+    `"cardCommitmentBp" = -1`,
+    `"minExpenseSingle" = -1`,
+    `"minExpenseCouple" = 'NaN'`,
+    `"minPerDependant" = 'NaN'`,
+    `"maxDtiMultiple" = 0`,
+    `"maxDtiMultiple" = 'NaN'`,
+    `"key" = ' '`,
+    `"name" = ''`,
+  ])('refuses to store a lender with %s', async (change) => {
+    await expect(prisma.$executeRawUnsafe(`UPDATE lender SET ${change} WHERE key = 'A'`)).rejects.toThrow();
   });
 });
 

@@ -27,6 +27,65 @@ describe('reference cases from the brief', () => {
   });
 });
 
+describe('breakdown evidence', () => {
+  it('reports every figure behind case 2, lender B', () => {
+    expect(run(RULES.B, CASE_2)).toEqual({
+      lenderKey: 'B',
+      lenderName: 'Lender B',
+      maximum: '926000.00',
+      monthlyRepayment: '5486.52',
+      limit: 'servicing',
+      limitsTied: false,
+      zeroReasons: [],
+      interestRateBp: 589,
+      assessmentRateBp: 889,
+      rentShareBp: 7500,
+      cardCommitmentBp: 380,
+      minimumExpenses: '6000.00',
+      declaredExpenses: '4500.00',
+      expensesUsed: '6000.00',
+      expensesSource: 'minimum',
+      netIncome: '12800.00',
+      countedRent: '1800.00',
+      existingRepayments: '650.00',
+      cardCommitment: '570.00',
+      surplus: '7380.00',
+      servicingLimit: '926297.26',
+      maxDtiMultiple: '7',
+      dtiLimitRaw: '1095000.00',
+      dtiLimit: '1095000.00',
+    });
+  });
+
+  it('keeps fractions of a cent until the end', () => {
+    // 0.01 x 85% + 0.99 net = 0.9985. Rounding the rent first would give 1.00 exactly.
+    const rule = { ...RULES.C, minExpenseSingle: '0', interestRateBp: 0, bufferBp: 0 };
+    const inputs = {
+      netMonthly: '0.99',
+      rentMonthly: '0.01',
+      livingMonthly: '0',
+      cardLimits: '0',
+      termYears: 100,
+    };
+    expect(run(rule, CASE_1, inputs)).toMatchObject({
+      countedRent: '0.01',
+      surplus: '1.00',
+      servicingLimit: '1198.20',
+    });
+  });
+
+  it('never shows a limit above the thousand it was rounded down from', () => {
+    // The exact servicing limit is just under $103,000.
+    const result = run(RULES.A, CASE_1, { netMonthly: '3635.44', grossAnnual: '52000' });
+    expect(result).toMatchObject({ servicingLimit: '102999.99', maximum: '102000.00' });
+  });
+
+  it('rounds half a cent up', () => {
+    const rule = { ...RULES.A, rentShareBp: 5000 };
+    expect(run(rule, CASE_1, { rentMonthly: '0.05' }).countedRent).toBe('0.03');
+  });
+});
+
 describe('living expenses', () => {
   it('uses the lender minimum when it is above the declared amount', () => {
     expect(run(RULES.B, CASE_2)).toMatchObject({
@@ -87,6 +146,13 @@ describe('zero and near-zero capacity', () => {
     });
   });
 
+  it('treats a DTI limit of exactly zero as exhausted', () => {
+    expect(run(RULES.A, CASE_1, { grossAnnual: '100000', loanBalances: '600000' })).toMatchObject({
+      dtiLimitRaw: '0.00',
+      zeroReasons: ['dti_exhausted'],
+    });
+  });
+
   it('reports both causes when neither limit allows a loan', () => {
     expect(run(RULES.A, CASE_3, { grossAnnual: '0' })).toMatchObject({
       limit: 'servicing',
@@ -138,6 +204,11 @@ describe('interest rate edge cases', () => {
       maximum: '12000.00',
       monthlyRepayment: '1000.00',
     });
+  });
+
+  it('does not call limits tied when they differ by a cent', () => {
+    const result = run(zeroRate, CASE_1, { ...inputs, loanBalances: '0.01' });
+    expect(result).toMatchObject({ limitsTied: false, limit: 'dti' });
   });
 
   it('assesses with the buffer but charges the actual rate', () => {

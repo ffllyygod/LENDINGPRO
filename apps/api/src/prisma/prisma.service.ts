@@ -8,7 +8,12 @@ import { PrismaClient } from '../generated/prisma/client.ts';
 export class PrismaService extends PrismaClient implements OnModuleDestroy {
   constructor(@Inject(APP_CONFIG) config: AppConfig) {
     super({
-      adapter: new PrismaPg({ connectionString: config.DATABASE_URL, connectionTimeoutMillis: 5_000 }),
+      adapter: new PrismaPg({
+        connectionString: config.DATABASE_URL,
+        connectionTimeoutMillis: 5_000,
+        // Without this, a stuck database would hold every request open.
+        query_timeout: 5_000,
+      }),
     });
   }
 

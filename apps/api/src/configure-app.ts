@@ -11,6 +11,7 @@ export function configureApp(app: NestExpressApplication): void {
     response.setHeader('Cache-Control', 'no-store'); // financial figures
     next();
   });
+  // JSON only: HTML forms on other sites cannot post to this API.
   app.useBodyParser('json', { limit: '20kb' });
   app.useGlobalFilters(new ApiExceptionFilter());
   app.enableShutdownHooks();

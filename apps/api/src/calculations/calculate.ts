@@ -1,6 +1,9 @@
 import { Decimal } from 'decimal.js';
 import type { LenderResult, LenderRule, ScenarioInputs, ZeroReason } from '../contracts.ts';
 
+/** Change this whenever a formula or rounding rule changes. It is part of `rulesVersion`. */
+export const ENGINE_VERSION = 'calc-1';
+
 // 40 significant digits: far more than money needs, so only the final rounding
 // is visible. A private constructor keeps this setting away from other code.
 const D = Decimal.clone({ precision: 40, rounding: Decimal.ROUND_HALF_UP });
@@ -22,6 +25,17 @@ function annuityFactor(annualRateBp: number, months: number): Decimal {
 function money(value: Decimal): string {
   const rounded = value.toDecimalPlaces(2);
   return rounded.isZero() ? '0.00' : rounded.toFixed(2); // never "-0.00"
+}
+
+const roundDownToStep = (value: Decimal) => value.div(ROUNDING_STEP).floor().times(ROUNDING_STEP);
+
+/**
+ * A limit of $102,999.998 allows $102,000. Showing it as $103,000.00 would
+ * contradict that, so rounding to cents may not reach the next step.
+ */
+function limitMoney(limit: Decimal): string {
+  const crossesStep = roundDownToStep(limit.toDecimalPlaces(2)).gt(limit);
+  return money(crossesStep ? limit.toDecimalPlaces(2, Decimal.ROUND_DOWN) : limit);
 }
 
 /** Applies one lender's rules to one household. Numbered as in the brief. */
@@ -53,7 +67,7 @@ export function calculateLender(inputs: ScenarioInputs, rule: LenderRule): Lende
 
   // 5. The lower limit applies, rounded down once.
   const lowerLimit = D.min(servicingLimit, dtiLimit);
-  const maximum = lowerLimit.div(ROUNDING_STEP).floor().times(ROUNDING_STEP);
+  const maximum = roundDownToStep(lowerLimit);
 
   // 6. The repayment uses the actual rate, without the buffer.
   const monthlyRepayment = maximum.div(annuityFactor(rule.interestRateBp, months));
@@ -84,10 +98,10 @@ export function calculateLender(inputs: ScenarioInputs, rule: LenderRule): Lende
     existingRepayments: money(new D(inputs.repaymentsMonthly)),
     cardCommitment: money(cardCommitment),
     surplus: money(surplus),
-    servicingLimit: money(servicingLimit),
+    servicingLimit: limitMoney(servicingLimit),
     maxDtiMultiple: rule.maxDtiMultiple,
     dtiLimitRaw: money(dtiLimitRaw),
-    dtiLimit: money(dtiLimit),
+    dtiLimit: limitMoney(dtiLimit),
   };
 }
 

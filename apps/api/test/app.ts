@@ -7,7 +7,7 @@ import { PrismaService } from '../src/prisma/prisma.service.ts';
 
 export async function createApp(): Promise<{ app: NestExpressApplication; prisma: PrismaService }> {
   const module = await Test.createTestingModule({ imports: [AppModule] }).compile();
-  const app = module.createNestApplication<NestExpressApplication>({ logger: false });
+  const app = module.createNestApplication<NestExpressApplication>({ logger: false, bodyParser: false });
   configureApp(app);
   await app.init();
   return { app, prisma: app.get(PrismaService) };

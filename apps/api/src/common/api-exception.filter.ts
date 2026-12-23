@@ -11,7 +11,6 @@ import type { ApiError } from '../contracts.ts';
 import { ApiException } from './api-exception.ts';
 
 const FRAMEWORK_ERRORS: Partial<Record<number, ApiError>> = {
-  [HttpStatus.BAD_REQUEST]: { code: 'invalid_request', message: 'The request could not be read.' },
   [HttpStatus.NOT_FOUND]: { code: 'not_found', message: 'Not found.' },
   [HttpStatus.PAYLOAD_TOO_LARGE]: { code: 'request_too_large', message: 'The request is too large.' },
 };
@@ -33,6 +32,12 @@ export class ApiExceptionFilter implements ExceptionFilter {
     if (error instanceof HttpException) {
       const known = FRAMEWORK_ERRORS[error.getStatus()];
       if (known) return { status: error.getStatus(), body: known };
+      if (error.getStatus() < 500) {
+        return {
+          status: error.getStatus(),
+          body: { code: 'invalid_request', message: 'The request could not be read.' },
+        };
+      }
     }
     return {
       status: HttpStatus.INTERNAL_SERVER_ERROR,

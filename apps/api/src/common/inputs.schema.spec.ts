@@ -27,6 +27,10 @@ describe('scenario inputs', () => {
     expect(parsed).toMatchObject({ rentMonthly: '0', netMonthly: '12800.5', cardLimits: '15000' });
   });
 
+  it('accepts the largest amount', () => {
+    expect(errorsFor({ netMonthly: '999999999.99' })).toEqual({});
+  });
+
   it.each([
     ['a negative amount', '-1', 'Net monthly income cannot be negative'],
     ['a blank', '', 'Enter net monthly income, or 0 if there is none'],
