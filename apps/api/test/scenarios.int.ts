@@ -2,6 +2,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { ApiError, CalculationResponse, SavedScenario, ScenarioSummary } from '../src/contracts.ts';
+import { SAVES_PER_MINUTE } from '../src/scenarios/scenarios.controller.ts';
 import type { PrismaService } from '../src/prisma/prisma.service.ts';
 import { createApp, seed } from './app.ts';
 import { CASE_1, CASE_2 } from './fixtures.ts';
@@ -168,6 +169,7 @@ describe('bad requests', () => {
       'inputs.netMonthly',
       'Net monthly income cannot be negative',
     ],
+    ['hidden characters', { name: 'Smith\u0000' }, 'name', 'Remove the hidden characters from the name'],
     ['a client-made result', { result: {} }, 'result', 'Unknown field'],
     ['a chosen owner', { ownerDigest: 'x' }, 'ownerDigest', 'Unknown field'],
   ])('rejects %s', async (_label, changes, path, message) => {
@@ -179,6 +181,22 @@ describe('bad requests', () => {
     const attempt = request(app.getHttpServer()).post('/api/scenarios');
     if (origin) void attempt.set('Origin', origin);
     expect(codeOf(await attempt.send(draft()).expect(403))).toBe('origin_not_allowed');
+  });
+
+  it('limits how fast one address can save', async () => {
+    const { app: ownApp } = await createApp();
+    const attempt = (address: string) =>
+      request(ownApp.getHttpServer())
+        .post('/api/scenarios')
+        .set({ Origin: ORIGIN, 'X-Forwarded-For': address })
+        .send(draft());
+    try {
+      for (let i = 0; i < SAVES_PER_MINUTE; i++) await attempt('192.0.2.1').expect(201);
+      expect(codeOf(await attempt('192.0.2.1').expect(429))).toBe('too_many_saves');
+      await attempt('192.0.2.2').expect(201);
+    } finally {
+      await ownApp.close();
+    }
   });
 
   it.each(['not-an-id', UNKNOWN_ID])('returns 404 for %s', async (id) => {

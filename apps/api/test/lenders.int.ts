@@ -108,6 +108,21 @@ describe('changing lender rules', () => {
     expect(codeOf(both.find((response) => response.status === 409)!)).toBe('rules_changed');
   });
 
+  it('gives a clear conflict when two different lenders change at once', async () => {
+    const outcomes = new Set<string>();
+    for (let round = 0; round < 25; round++) {
+      const { rulesVersion } = await current();
+      const both = await Promise.all(
+        ['A', 'B'].map((key) =>
+          send('put', `/${key}`, { ...NEW_LENDER, name: `${key} ${round}`, rulesVersion }),
+        ),
+      );
+      for (const response of both) outcomes.add(`${response.status} ${codeOf(response) ?? 'saved'}`);
+      expect(both.filter((response) => response.status === 200)).toHaveLength(1);
+    }
+    expect([...outcomes].sort()).toEqual(['200 saved', '409 rules_changed']);
+  });
+
   it('refuses two lenders with one name, and removing the last lender', async () => {
     const { rulesVersion } = await current();
     const duplicate = await send('post', '', { ...NEW_LENDER, name: 'lender a', rulesVersion }).expect(400);
