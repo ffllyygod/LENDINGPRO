@@ -154,6 +154,7 @@ The full record is in the [development journal](docs/journal).
 - Saved scenarios cannot be deleted, and the list shows the newest 100.
 - There is no staging site or automatic rollback. A failed step stops the release.
 - The release check expects the brief's amounts, so it fails if someone leaves changed lender rules on the live site. Each release also saves one made-up scenario there.
+- `npm audit` reports four high-severity issues in Prisma's command-line tool, which runs only during releases. The API does not load it. The fix needs a major upgrade to Prisma 8.
 
 **Next, with more time**
 1. Accounts, so a broker's scenarios follow them between devices.
