@@ -432,15 +432,17 @@ class Source {
     return this.mentions.filter(({ start, end }) => spans.some(([from, to]) => start < to && end > from));
   }
 
+  /** Models may write "net ... rose 10%" for words that are apart. They must keep their order, in one sentence. */
   private positions(quote: string): [from: number, to: number][] {
-    const words = quote
-      .toLowerCase()
-      .replaceAll('\u2019', "'")
-      .match(/[^\s"\u201c\u201d]+/g);
-    if (!words) return [];
-    const pattern = words.map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+');
-    const text = this.text.toLowerCase().replaceAll('\u2019', "'");
-    return [...text.matchAll(new RegExp(pattern, 'g'))].map((match) => [
+    const plain = (text: string) => text.toLowerCase().replaceAll('\u2019', "'");
+    const parts = plain(quote)
+      .split(/\.{2,}|\u2026/)
+      .map((part) => part.match(/[^\s"\u201c\u201d]+/g) ?? [])
+      .filter((words) => words.length > 0)
+      .map((words) => words.map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+'));
+    if (parts.length === 0) return [];
+    const pattern = new RegExp(parts.join('[^.?!]{1,60}?'), 'g');
+    return [...plain(this.text).matchAll(pattern)].map((match) => [
       match.index,
       match.index + match[0].length,
     ]);
