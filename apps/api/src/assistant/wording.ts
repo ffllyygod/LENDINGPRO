@@ -62,7 +62,7 @@ export function limitSentence(result: LenderResult, inputs: ScenarioInputs): str
     }
     if (result.zeroReasons.includes('under_1000'))
       reasons.push('its limit is under $1,000, which rounds down to $0');
-    return `${name} can't lend: ${list(reasons)}.`;
+    return `${name} can’t lend: ${list(reasons)}.`;
   }
   const owed = new Decimal(inputs.loanBalances).isZero()
     ? ''

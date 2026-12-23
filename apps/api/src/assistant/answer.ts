@@ -125,7 +125,7 @@ function topicSentence(
   const name = result.lenderName;
   switch (topic) {
     case 'monthly_repayment':
-      if (new Decimal(result.maximum).isZero()) return `${name} has no repayment, because it can't lend.`;
+      if (new Decimal(result.maximum).isZero()) return `${name} has no repayment, because it can’t lend.`;
       return (
         `${name}: ${money(result.monthlyRepayment)} a month to repay ${money(result.maximum)} over ` +
         `${years(inputs.termYears)} at its ${percent(result.interestRateBp)} rate.`
@@ -137,7 +137,7 @@ function topicSentence(
     case 'rental_income':
       return `${name} counts ${percent(result.rentShareBp)} of the ${money(inputs.rentMonthly)} monthly rent, which is ${money(result.countedRent)}.`;
     case 'credit_cards':
-      return `${name} sets aside ${percent(result.cardCommitmentBp)} of the ${money(inputs.cardLimits)} card limits each month, which is ${money(result.cardCommitment)}. The amount owed on the cards doesn't matter.`;
+      return `${name} sets aside ${percent(result.cardCommitmentBp)} of the ${money(inputs.cardLimits)} card limits each month, which is ${money(result.cardCommitment)}. The amount owed on the cards doesn’t matter.`;
     case 'interest_rate':
       return `${name} charges ${percent(result.interestRateBp)} but tests repayments at ${percent(result.assessmentRateBp)}, which includes a safety buffer.`;
     case 'monthly_budget':
@@ -220,12 +220,12 @@ function whyUnmoved(was: LenderResult, now: LenderResult): string {
   if (now.zeroReasons.includes('dti_exhausted'))
     return 'existing loans still use up the debt-to-income (DTI) limit';
   if (now.limit === 'dti' && was.dtiLimit === now.dtiLimit) {
-    return "debt-to-income (DTI) sets the limit and this change doesn't affect it";
+    return 'debt-to-income (DTI) sets the limit and this change doesn’t affect it';
   }
   if (now.limit === 'servicing' && was.servicingLimit === now.servicingLimit) {
     return was.declaredExpenses !== now.declaredExpenses && now.expensesSource === 'minimum'
-      ? "the lender's own minimum living expenses are higher than the declared amount"
-      : "the monthly budget sets the limit and this change doesn't affect it";
+      ? 'the lender’s own minimum living expenses are higher than the declared amount'
+      : 'the monthly budget sets the limit and this change doesn’t affect it';
   }
   return 'the difference is too small to move the amount by a full $1,000';
 }
@@ -241,7 +241,7 @@ function noteText(note: ChangeNote, inputs: ScenarioInputs): string {
     case 'income_unchanged':
       return 'Income and all other details stay as entered.';
     case 'number_unused':
-      return `${money(note.amount)} in your question wasn't used as a change.`;
+      return `${money(note.amount)} in your question wasn’t used as a change.`;
   }
 }
 
@@ -261,7 +261,7 @@ function experimentInputs(inputs: ScenarioInputs): [label: string, inputs: Scena
     ],
     [has(inputs.netMonthly), '10% more net income', { netMonthly: plusTenPercent(inputs.netMonthly) }],
     [has(inputs.grossAnnual), '10% more gross income', { grossAnnual: plusTenPercent(inputs.grossAnnual) }],
-    [has(inputs.livingMonthly), 'Living expenses at each lender\u2019s minimum', { livingMonthly: '0' }],
+    [has(inputs.livingMonthly), 'Living expenses at each lender’s minimum', { livingMonthly: '0' }],
   ];
   return tests.filter(([applies]) => applies).map(([, label, patch]) => [label, { ...inputs, ...patch }]);
 }
@@ -284,24 +284,21 @@ export function constraints(
       (byLimit.size > 1 ? ' So no single input holds back every lender.' : ''),
   ];
 
-  const best = calculation.results.map((result, index) => {
-    const ranked = experiments
-      .map(({ label, lenders }) => ({ label, change: new Decimal(lenders[index]!.change) }))
-      .sort((a, b) => b.change.cmp(a.change));
-    return { result, top: ranked[0] };
+  // Groups lenders by the test that helped them most, leaving out any that nothing helped.
+  const best = new Map<string, string[]>();
+  calculation.results.forEach((result, index) => {
+    const [top] = experiments
+      .map(({ label, lenders }) => ({ label, gain: new Decimal(lenders[index]!.change) }))
+      .sort((a, b) => b.gain.cmp(a.gain));
+    if (!top?.gain.gt(0)) return;
+    best.set(top.label, [...(best.get(top.label) ?? []), `${result.lenderName} (${money(top.gain)})`]);
   });
-  const helped = best.filter(({ top }) => top?.change.isPositive() && !top.change.isZero());
-  if (helped.length > 0) {
-    answer.push(
-      `I tested ${experiments.length} changes, one at a time. The biggest gains were:`,
-      ...helped.map(
-        ({ result, top }) =>
-          `${result.lenderName}: ${money(top!.change)} more, from \u201c${lowerFirst(top!.label)}\u201d.`,
-      ),
-    );
-  } else {
-    answer.push(`I tested ${experiments.length} changes, one at a time, and none of them raised any amount.`);
-  }
+  const tested = `I tested ${experiments.length} changes, one at a time`;
+  answer.push(
+    best.size === 0
+      ? `${tested}, and none of them raised any amount.`
+      : `${tested}. ${[...best].map(([label, lenders]) => `The biggest gain for ${list(lenders)} came from this one: ${lowerFirst(label)}.`).join(' ')}`,
+  );
   return {
     ...EMPTY,
     kind: 'constraints',
@@ -360,7 +357,7 @@ export function clarify(
       );
     case 'card_balance':
       return reply(
-        'Paying off a card doesn\u2019t change these results. Lenders count the card\u2019s limit, not what is owed on it. Closing the card or lowering its limit would.',
+        'Paying off a card doesn’t change these results. Lenders count the card’s limit, not what is owed on it. Closing the card or lowering its limit would.',
         ['What if they closed all their credit cards?'],
       );
     case 'part_of_loan':
@@ -371,7 +368,7 @@ export function clarify(
       return reply('There are no existing loans in the client details, so there is nothing to pay off.');
     case 'not_allowed':
       return reply(
-        `I can\u2019t test that change. ${detail ?? 'The new amount is outside what the calculator accepts'}.`,
+        `I can’t test that change. ${detail ?? 'The new amount is outside what the calculator accepts'}.`,
       );
     case 'one_question':
       return reply('Please ask about one change or one question at a time.');
@@ -379,7 +376,7 @@ export function clarify(
       return reply(`I only have ${detail ?? 'the lenders on screen'}. Which one do you mean?`);
     case 'change_unclear':
       return reply(
-        'I couldn\u2019t match that to a change I can test. Name the detail and the amount, as in these examples.',
+        'I couldn’t match that to a change I can test. Name the detail and the amount, as in these examples.',
         ['What if card limits dropped to $5,000?', 'What if rental income rose by $500 a month?'],
       );
   }
@@ -395,11 +392,11 @@ export function decline(
 ): Answer {
   const text = {
     personal_advice:
-      'I can\u2019t advise on whether to buy, borrow or choose a lender. I can explain these estimates, compare the lenders or test a change to the client\u2019s details.',
+      'I can’t advise on whether to buy, borrow or choose a lender. I can explain these estimates, compare the lenders or test a change to the client’s details.',
     unrelated:
       'I can only help with this borrowing estimate: why the amounts are what they are, how the lenders differ, and what a change would do.',
     lender_rules:
-      'I can\u2019t change interest rates or lender rules, or work backwards from a target loan. I can test a change to the client\u2019s own details, such as income, expenses, loans, cards or the loan term.',
+      'I can’t change interest rates or lender rules, or work backwards from a target loan. I can test a change to the client’s own details, such as income, expenses, loans, cards or the loan term.',
   }[reason];
   return { ...EMPTY, kind: 'decline', answer: [text], suggestions: FACTUAL_QUESTIONS };
 }

@@ -37,7 +37,7 @@ describe('explain', () => {
   it('says how far short the budget is when nothing can be lent', () => {
     const { answer } = explain(calculate(CASE_3), undefined);
     expect(answer[1]).toBe(
-      "Lender A can't lend: expenses and debts are $150 a month more than the income it counts.",
+      'Lender A can’t lend: expenses and debts are $150 a month more than the income it counts.',
     );
   });
 
@@ -52,7 +52,7 @@ describe('explain', () => {
 });
 
 describe('whatIf', () => {
-  it('separates one lender\u2019s gain from the change in the highest amount', () => {
+  it('separates one lender’s gain from the change in the highest amount', () => {
     const result = test(CASE_2, { cardLimits: '5000' });
     expect(changes(result)).toEqual({ A: 0, B: 47000, C: 0 });
     expect(result.highestChange).toBe('38000.00');
@@ -60,7 +60,7 @@ describe('whatIf', () => {
       'Credit card limits go from $15,000 to $5,000.',
       'The highest amount rises by $38,000, from $935,000 to $973,000 with Lender B.',
       'Lender B gains $47,000, to $973,000.',
-      "Lender A and Lender C stay at $935,000, because debt-to-income (DTI) sets the limit and this change doesn't affect it.",
+      'Lender A and Lender C stay at $935,000, because debt-to-income (DTI) sets the limit and this change doesn’t affect it.',
     ]);
   });
 
@@ -68,7 +68,7 @@ describe('whatIf', () => {
     const result = test(CASE_1, { livingMonthly: '2000' });
     expect(changes(result)).toEqual({ A: 0, B: 0, C: 0 });
     expect(result.answer.at(-1)).toBe(
-      "Lender A, Lender B and Lender C stay the same, because the lender's own minimum living expenses are higher than the declared amount.",
+      'Lender A, Lender B and Lender C stay the same, because the lender’s own minimum living expenses are higher than the declared amount.',
     );
   });
 
@@ -92,12 +92,16 @@ describe('constraints', () => {
     expect(result.answer[0]).toBe(
       'Lender A and Lender C are limited by debt-to-income (DTI) and Lender B is limited by the monthly budget. So no single input holds back every lender.',
     );
+    expect(result.answer[1]).toBe(
+      'I tested 5 changes, one at a time. The biggest gain for Lender A ($66,000) and Lender C ($96,000) came from this one: 10% more gross income. ' +
+        'The biggest gain for Lender B ($160,000) came from this one: 10% more net income.',
+    );
     expect(Object.fromEntries(result.experiments.map((test) => [test.label, changes(test)]))).toEqual({
       'Close all credit cards': { A: 0, B: 71000, C: 0 },
       'Pay off existing loans': { A: 25000, B: 81000, C: 25000 },
       '10% more net income': { A: 0, B: 160000, C: 0 },
       '10% more gross income': { A: 66000, B: 0, C: 96000 },
-      'Living expenses at each lender\u2019s minimum': { A: 0, B: 0, C: 0 },
+      'Living expenses at each lender’s minimum': { A: 0, B: 0, C: 0 },
     });
   });
 
