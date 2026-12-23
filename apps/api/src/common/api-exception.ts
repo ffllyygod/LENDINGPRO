@@ -22,4 +22,9 @@ export class ApiException extends HttpException {
   static unavailable(code: string, message: string, cause?: unknown): ApiException {
     return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, { code, message }, cause);
   }
+
+  static databaseUnavailable(cause?: unknown): ApiException {
+    const message = 'The database is unavailable. Please try again shortly.';
+    return ApiException.unavailable('database_unavailable', message, cause);
+  }
 }

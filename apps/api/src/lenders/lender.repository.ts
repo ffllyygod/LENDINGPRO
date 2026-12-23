@@ -14,11 +14,7 @@ export class LenderRepository {
     try {
       rows = await this.prisma.lender.findMany({ orderBy: [{ sortOrder: 'asc' }, { key: 'asc' }] });
     } catch (error) {
-      throw ApiException.unavailable(
-        'database_unavailable',
-        'The database is unavailable. Please try again shortly.',
-        error,
-      );
+      throw ApiException.databaseUnavailable(error);
     }
     if (rows.length === 0) {
       throw ApiException.unavailable('lender_rules_missing', 'No lender rules are configured.');

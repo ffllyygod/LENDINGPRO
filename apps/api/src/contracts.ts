@@ -82,6 +82,36 @@ export interface CalculationResponse {
   leaderKeys: string[];
 }
 
+export interface SaveScenarioRequest {
+  name: string;
+  inputs: ScenarioInputs;
+  /** From the calculation on screen. The save fails if the rules have changed since. */
+  rulesVersion: string;
+}
+
+export interface UpdateScenarioRequest extends SaveScenarioRequest {
+  /** The revision being edited. The update fails if another tab saved first. */
+  revision: number;
+}
+
+export interface SavedScenario {
+  id: string;
+  name: string;
+  revision: number;
+  createdAt: string;
+  updatedAt: string;
+  /** Exactly what was saved, even if lender rules changed later. */
+  calculation: CalculationResponse;
+  rulesAreCurrent: boolean;
+}
+
+export interface ScenarioSummary {
+  id: string;
+  name: string;
+  updatedAt: string;
+  highestMaximum: string;
+}
+
 export interface FieldError {
   path: string;
   message: string;

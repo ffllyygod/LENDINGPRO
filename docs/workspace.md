@@ -52,6 +52,8 @@ Keep original repayment and constraint rows visible or accessible with clear bas
 
 ## Visual identity and accessibility
 
+> Superseded in part on 23 December 2026. The owner asked for a modern, minimal look, so the build uses a white page and one sans-serif family (Public Sans) instead of ivory paper and a serif headline. Ink, cobalt and the accessibility rules below still apply.
+
 - Warm ivory paper (#FAF9F5), midnight ink (#162338), deep cobalt actions (#2346A0), subtle blue washes (#EAF0FF) for focus areas. Use thin rules, whitespace and typography for grouping. Test contrast on the rendered page and keep focus rings obvious.
 - Use a restrained serif for the headline estimate and a readable sans for labels. Prefer already available fonts and tabular numerals. Aim for 44–56px headline, 20–24px maxima and 16px body on desktop. Scale down for small screens without clipping. Avoid gradients, pill clusters, animated counters and oversized decorative elements.
 - At 360px use compact lender rows with maximum on the first line and monthly payment plus constraint on the next. Put evidence below the group. No page-wide horizontal scroll. For previews show before, after and delta together per lender.

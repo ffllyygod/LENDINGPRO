@@ -1,0 +1,54 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: var(--font-public-sans), system-ui, sans-serif;
+
+  --color-ink: #162338;
+  --color-muted: #55617a;
+  --color-line: #d9dfea;
+  --color-field: #8591a8;
+  --color-wash: #f1f5fd;
+  --color-cobalt: #2346a0;
+  --color-cobalt-deep: #18337a;
+  --color-pale: #c5d3f3;
+  --color-danger: #b3261e;
+  --color-amber: #7a4b00;
+  --color-amber-wash: #fff4dc;
+}
+
+@layer base {
+  html {
+    scroll-padding-top: 1rem;
+  }
+  body {
+    @apply bg-white font-sans text-ink antialiased;
+    font-variant-numeric: tabular-nums;
+  }
+  :focus-visible {
+    outline: 3px solid var(--color-cobalt);
+    outline-offset: 2px;
+  }
+  button:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+}
+
+@utility btn {
+  @apply inline-flex min-h-11 items-center justify-center rounded-md px-4 font-semibold;
+  &:disabled {
+    @apply cursor-not-allowed opacity-55;
+  }
+}
+@utility btn-primary {
+  @apply bg-cobalt text-white hover:bg-cobalt-deep;
+}
+@utility btn-quiet {
+  @apply text-cobalt hover:bg-wash;
+}
+@utility btn-outline {
+  @apply border border-field bg-white text-ink hover:border-cobalt hover:text-cobalt;
+}
+@utility link {
+  @apply font-semibold text-cobalt underline decoration-pale decoration-2 underline-offset-4 hover:decoration-cobalt;
+}

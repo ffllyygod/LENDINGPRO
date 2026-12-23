@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import type { Response } from 'express';
 import type { ApiError } from '../contracts.ts';
+import { Prisma } from '../generated/prisma/client.ts';
 import { ApiException } from './api-exception.ts';
 
 const FRAMEWORK_ERRORS: Partial<Record<number, ApiError>> = {
@@ -29,6 +30,10 @@ export class ApiExceptionFilter implements ExceptionFilter {
 
   private describe(error: unknown): { status: number; body: ApiError } {
     if (error instanceof ApiException) return { status: error.getStatus(), body: error.body };
+    if (isDatabaseError(error)) {
+      const { body } = ApiException.databaseUnavailable();
+      return { status: HttpStatus.SERVICE_UNAVAILABLE, body };
+    }
     if (error instanceof HttpException) {
       const known = FRAMEWORK_ERRORS[error.getStatus()];
       if (known) return { status: error.getStatus(), body: known };
@@ -51,4 +56,12 @@ export class ApiExceptionFilter implements ExceptionFilter {
     const name = source instanceof Error ? source.constructor.name : typeof source;
     this.logger.error(`${code} (${name})`);
   }
+}
+
+function isDatabaseError(error: unknown): boolean {
+  return (
+    error instanceof Prisma.PrismaClientKnownRequestError ||
+    error instanceof Prisma.PrismaClientUnknownRequestError ||
+    error instanceof Prisma.PrismaClientInitializationError
+  );
 }
