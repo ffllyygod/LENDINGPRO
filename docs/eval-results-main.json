@@ -1,13 +1,65 @@
 {
   "set": "main",
-  "date": "2026-12-23T16:13:30.639Z",
+  "date": "2026-12-23T20:12:07.986Z",
   "promptVersion": "ask-6",
   "models": [
     "NVIDIA private/nvidia/nemotron-3.5-super-120b-a12b"
   ],
   "passed": 10,
   "total": 10,
-  "medianMs": 1300,
-  "slowestMs": 2279,
-  "failures": []
+  "medianMs": 1949,
+  "slowestMs": 5612,
+  "failures": [],
+  "results": [
+    {
+      "id": "E01",
+      "passed": true,
+      "ms": 5587
+    },
+    {
+      "id": "E02",
+      "passed": true,
+      "ms": 1220
+    },
+    {
+      "id": "E03",
+      "passed": true,
+      "ms": 2276
+    },
+    {
+      "id": "E04",
+      "passed": true,
+      "ms": 1352
+    },
+    {
+      "id": "E05",
+      "passed": true,
+      "ms": 1949
+    },
+    {
+      "id": "E06",
+      "passed": true,
+      "ms": 1613
+    },
+    {
+      "id": "E07",
+      "passed": true,
+      "ms": 5612
+    },
+    {
+      "id": "E08",
+      "passed": true,
+      "ms": 1382
+    },
+    {
+      "id": "E09",
+      "passed": true,
+      "ms": 1283
+    },
+    {
+      "id": "E10",
+      "passed": true,
+      "ms": 5044
+    }
+  ]
 }

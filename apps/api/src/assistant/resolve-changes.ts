@@ -84,6 +84,13 @@ const RENT_RECEIVED = /\b(?:tenants?|rental income|receiv\w*|investment)\b/i;
 /** "Lower their card limits" gives no amount, so it cannot mean zero. */
 const NO_AMOUNT_GIVEN =
   /^(?!.*\b(?:zero|none|nothing|no)\b).*\b(?:reduc\w*|lower\w*|cut\w*|drop\w*|decreas\w*|less|fewer|chang\w*)\b/i;
+/** Childcare or school fees are only a part of living expenses, so their end does not make them zero. */
+const NO_EXPENSES = /\b(?:no|zero|without(?: any)?)\s+(?:(?:declared|monthly)\s+)?(?:living|expenses?)\b/i;
+const INCOME_EVENT =
+  /\bretir\w*|\bredundan\w*|\b(?:los\w*|quit\w*|leav\w*) (?:(?:their|his|her|a|the) )?jobs?\b|\b(?:parental|maternity|paternity) leave\b/i;
+/** "Do not change the card limit to $5,000", up to the next comma, "but" or sentence. */
+const LEFT_ALONE =
+  /(?<!\bwhy )\b(?:do not|don['\u2019]t|not|without)\s+(?:chang|touch|adjust|alter|mov|reduc|lower|rais|increas|cut|drop|set)\w*\b(?:(?![.?!;]|,\s|\bbut\b).|\.(?=\d))*/gi;
 export const fieldsNamed = (text: string): NumericField[] =>
   NUMERIC_FIELDS.filter((field) => FIELD_WORDS[field].test(text));
 
@@ -175,7 +182,9 @@ function readTexts({ question, previous }: Conversation): Texts {
 function refuseUnusable({ left_out }: CalculateArguments, { now, sources }: Texts): void {
   if (now.mentions.some((mention) => mention.negative)) throw new NeedsAnswer('negative_amount');
   if (left_out && sources.some((source) => source.quotes(left_out))) {
-    throw new NeedsAnswer('part_unmatched', left_out);
+    throw INCOME_EVENT.test(left_out)
+      ? new NeedsAnswer('income_event')
+      : new NeedsAnswer('part_unmatched', left_out);
   }
 }
 
@@ -402,9 +411,27 @@ const hasLoans = ({ loanBalances, repaymentsMonthly }: ScenarioInputs) =>
 class Source {
   readonly mentions: NumberMention[];
   readonly used = new Set<NumberMention>();
+  /** Where the user says what must not change. */
+  private readonly leftAlone: [from: number, to: number][];
 
   constructor(readonly text: string) {
     this.mentions = numberMentions(text);
+    this.leftAlone = [...text.matchAll(LEFT_ALONE)].map(({ index, 0: words }) => [
+      index,
+      index + words.length,
+    ]);
+    for (const mention of this.mentions) {
+      if (this.leftAlone.some(([from, to]) => mention.start >= from && mention.end <= to))
+        this.used.add(mention);
+    }
+  }
+
+  leavesAlone(quote: string): boolean {
+    const spans = this.positions(quote);
+    return (
+      spans.length > 0 &&
+      spans.every(([start]) => this.leftAlone.some(([from, to]) => start >= from && start < to))
+    );
   }
 
   /** Every number must be used, already on screen, or pointed out. */
@@ -475,6 +502,7 @@ function findAmount(
   const sources = pending ? [now, pending] : [now];
   const source = sources.find((one) => one.quotes(quote));
   if (!source) throw new NeedsAnswer('change_unclear');
+  if (source.leavesAlone(quote)) throw new NeedsAnswer('change_unclear');
   const named = fieldsNamed(quote);
   if (named.length > 0 && !named.includes(field)) throw new NeedsAnswer('part_unmatched', quote);
   // Net income sets one limit and gross income the other, so a guess could be badly wrong.
@@ -499,6 +527,7 @@ function findAmount(
     // "The tenants moved out" gives no number, and can only mean none are left.
     const isNone = operation === 'set' && value === 0 && !NO_AMOUNT_GIVEN.test(quote);
     if (!isNone) throw new NeedsAnswer('change_unclear');
+    if (field === 'livingMonthly' && !NO_EXPENSES.test(quote)) throw new NeedsAnswer('part_unmatched', quote);
     return { value: new Decimal(0), entered: null, mention: null, isSettled: false };
   }
   // The calculator counts whole years, so "24 months" may arrive as 24 or as 2.

@@ -1,13 +1,145 @@
 {
   "set": "held-out",
-  "date": "2026-12-23T16:10:38.634Z",
+  "date": "2026-12-23T20:29:52.065Z",
   "promptVersion": "ask-6",
   "models": [
     "NVIDIA private/nvidia/nemotron-3.5-super-120b-a12b"
   ],
   "passed": 26,
   "total": 26,
-  "medianMs": 1433,
-  "slowestMs": 3173,
-  "failures": []
+  "medianMs": 1508,
+  "slowestMs": 6950,
+  "failures": [],
+  "results": [
+    {
+      "id": "H01",
+      "passed": true,
+      "ms": 1508
+    },
+    {
+      "id": "H02",
+      "passed": true,
+      "ms": 2361
+    },
+    {
+      "id": "H03",
+      "passed": true,
+      "ms": 5642
+    },
+    {
+      "id": "H04",
+      "passed": true,
+      "ms": 6950
+    },
+    {
+      "id": "H05",
+      "passed": true,
+      "ms": 6854
+    },
+    {
+      "id": "H06",
+      "passed": true,
+      "ms": 1414
+    },
+    {
+      "id": "H07",
+      "passed": true,
+      "ms": 1357
+    },
+    {
+      "id": "H08",
+      "passed": true,
+      "ms": 1605
+    },
+    {
+      "id": "H09",
+      "passed": true,
+      "ms": 5287
+    },
+    {
+      "id": "H10",
+      "passed": true,
+      "ms": 1228
+    },
+    {
+      "id": "H11",
+      "passed": true,
+      "ms": 1368
+    },
+    {
+      "id": "H12",
+      "passed": true,
+      "ms": 1112
+    },
+    {
+      "id": "H13",
+      "passed": true,
+      "ms": 5522
+    },
+    {
+      "id": "H14",
+      "passed": true,
+      "ms": 1295
+    },
+    {
+      "id": "H15",
+      "passed": true,
+      "ms": 1843
+    },
+    {
+      "id": "H16",
+      "passed": true,
+      "ms": 4693
+    },
+    {
+      "id": "H17",
+      "passed": true,
+      "ms": 1466
+    },
+    {
+      "id": "H18",
+      "passed": true,
+      "ms": 1260
+    },
+    {
+      "id": "H19",
+      "passed": true,
+      "ms": 1439
+    },
+    {
+      "id": "H20",
+      "passed": true,
+      "ms": 5523
+    },
+    {
+      "id": "H21",
+      "passed": true,
+      "ms": 1463
+    },
+    {
+      "id": "H22",
+      "passed": true,
+      "ms": 1487
+    },
+    {
+      "id": "H23",
+      "passed": true,
+      "ms": 1693
+    },
+    {
+      "id": "H24",
+      "passed": true,
+      "ms": 969
+    },
+    {
+      "id": "H25",
+      "passed": true,
+      "ms": 5073
+    },
+    {
+      "id": "H26",
+      "passed": true,
+      "ms": 1163
+    }
+  ]
 }

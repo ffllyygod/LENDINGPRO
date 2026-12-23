@@ -1,13 +1,135 @@
 {
   "set": "review",
-  "date": "2026-12-23T15:43:40.812Z",
-  "promptVersion": "ask-5",
+  "date": "2026-12-23T20:20:39.816Z",
+  "promptVersion": "ask-6",
   "models": [
     "NVIDIA private/nvidia/nemotron-3.5-super-120b-a12b"
   ],
   "passed": 24,
   "total": 24,
-  "medianMs": 1829,
-  "slowestMs": 18593,
-  "failures": []
+  "medianMs": 1836,
+  "slowestMs": 12738,
+  "failures": [],
+  "results": [
+    {
+      "id": "R01",
+      "passed": true,
+      "ms": 12394
+    },
+    {
+      "id": "R02",
+      "passed": true,
+      "ms": 2754
+    },
+    {
+      "id": "R03",
+      "passed": true,
+      "ms": 1757
+    },
+    {
+      "id": "R04",
+      "passed": true,
+      "ms": 5712
+    },
+    {
+      "id": "R05",
+      "passed": true,
+      "ms": 12738
+    },
+    {
+      "id": "R06",
+      "passed": true,
+      "ms": 928
+    },
+    {
+      "id": "R07",
+      "passed": true,
+      "ms": 1374
+    },
+    {
+      "id": "R08",
+      "passed": true,
+      "ms": 1154
+    },
+    {
+      "id": "R09",
+      "passed": true,
+      "ms": 2133
+    },
+    {
+      "id": "R10",
+      "passed": true,
+      "ms": 1791
+    },
+    {
+      "id": "R11",
+      "passed": true,
+      "ms": 1791
+    },
+    {
+      "id": "R12",
+      "passed": true,
+      "ms": 3768
+    },
+    {
+      "id": "R13",
+      "passed": true,
+      "ms": 1559
+    },
+    {
+      "id": "R14",
+      "passed": true,
+      "ms": 5510
+    },
+    {
+      "id": "R15",
+      "passed": true,
+      "ms": 4651
+    },
+    {
+      "id": "R16",
+      "passed": true,
+      "ms": 4782
+    },
+    {
+      "id": "R17",
+      "passed": true,
+      "ms": 1836
+    },
+    {
+      "id": "R18",
+      "passed": true,
+      "ms": 1391
+    },
+    {
+      "id": "R19",
+      "passed": true,
+      "ms": 1715
+    },
+    {
+      "id": "R20",
+      "passed": true,
+      "ms": 1257
+    },
+    {
+      "id": "R21",
+      "passed": true,
+      "ms": 2151
+    },
+    {
+      "id": "R22",
+      "passed": true,
+      "ms": 2008
+    },
+    {
+      "id": "R23",
+      "passed": true,
+      "ms": 1038
+    },
+    {
+      "id": "R24",
+      "passed": true,
+      "ms": 1727
+    }
+  ]
 }

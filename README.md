@@ -82,23 +82,21 @@ GitHub Actions runs every check on each pull request. A merge to `main` updates 
 
 ## Assistant evaluation
 
-Real models, 23 December 2026, prompt `ask-6`, on NVIDIA. The score checks the values and the type of answer.
+A real model on NVIDIA, 24 December 2026, prompt `ask-6`. The score checks the values and the type of answer.
 
 | Questions | Result |
 |---|---|
 | 10 main questions | 10/10 |
 | 26 held-out questions, written before the prompt was tuned | 26/26. The first run scored 25/26 |
-| 24 questions the assistant once got wrong | 23/24 |
-| 29 broker questions: follow-ups, working backwards and everyday wording | 18 of the first 21. Eight were added later and are not scored yet |
-| 14 descriptions of a lender | 14/14 |
+| 24 questions the assistant once got wrong | 24/24 |
+| 30 broker questions: follow-ups, working backwards and everyday wording | 26/30. The free service refused the other four, and all four passed when asked again |
+| 14 descriptions of a lender, on 23 December | 14/14 |
 
-Only the first 25/26 is a fair result for unseen questions, because later changes were informed by these sets. The misses:
+Only the first 25/26 is a fair result for unseen questions, because later changes were informed by these sets. The run before this one had three misses. "What if childcare costs stop?" was the serious one, because the assistant could set all living expenses to $0. It now asks instead.
 
-- **Two broker questions** got no answer, because the free AI services were refusing requests. Both passed in another run.
-- **"Do not change my card limit to $5,000. Why is Lender B lower?"** gets a needless question back instead of an answer.
-- **"What does DTI mean?"** was answered about interest rates. The code now prevents this, with a unit test. The set has not been run in full since, because the day's free allowance ran out.
+One weakness remains. If the model leaves out part of a question without saying so, and that part has no number, the server cannot notice.
 
-Totals and failures are in [`docs`](docs) as `eval-results-*.json`. The broker and review files there are from an earlier run with prompt `ask-5`, so their scores differ from this table. The later runs were not saved.
+Results by question are in [`docs`](docs) as `eval-results-*.json`. Runs are slow on purpose (`EVAL_GAP_SECONDS=20`), because the free service refuses at a faster pace.
 
 ## Assumptions where the brief was unclear
 

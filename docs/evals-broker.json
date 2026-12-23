@@ -582,5 +582,11 @@
         0
       ]
     }
+  },
+  {
+    "id": "B30",
+    "caseId": 2,
+    "question": "What if school fees end and card limits drop to $5,000?",
+    "kind": "clarify"
   }
 ]

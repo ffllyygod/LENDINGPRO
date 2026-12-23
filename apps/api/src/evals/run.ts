@@ -46,7 +46,8 @@ interface EvalCase {
 const DOCS = new URL('../../../../docs/', import.meta.url);
 const read = (name: string) => readFileSync(new URL(name, DOCS), 'utf8');
 // 12 a minute. The outbound limit is 15, and a reply without a tool call is asked for twice.
-const GAP_MS = 5_000;
+// Set EVAL_GAP_SECONDS higher when a free service refuses at this pace.
+const GAP_MS = 1_000 * Number(process.env.EVAL_GAP_SECONDS ?? 5);
 
 function caseInputs(): Map<number, ScenarioInputs> {
   const [header, ...lines] = read('reference.csv')

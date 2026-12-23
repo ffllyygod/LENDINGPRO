@@ -1,20 +1,191 @@
 {
   "set": "broker",
-  "date": "2026-12-23T15:45:29.478Z",
-  "promptVersion": "ask-5",
+  "date": "2026-12-23T20:08:16.697Z",
+  "promptVersion": "ask-6",
   "models": [
-    "NVIDIA private/nvidia/nemotron-3.5-super-120b-a12b"
+    "NVIDIA private/nvidia/nemotron-3.5-super-120b-a12b",
+    null
   ],
-  "passed": 17,
-  "total": 18,
-  "medianMs": 2058,
-  "slowestMs": 10371,
+  "passed": 26,
+  "total": 30,
+  "medianMs": 2222,
+  "slowestMs": 33626,
   "failures": [
     {
-      "id": "B17",
+      "id": "B20",
       "problems": [
-        "answered as clarify, expected explain"
+        "no answer: The assistant is unavailable right now. The calculator and your saved scenarios still work. Try again in a minute."
       ]
+    },
+    {
+      "id": "B21",
+      "problems": [
+        "no answer: The assistant is unavailable right now. The calculator and your saved scenarios still work. Try again in a minute."
+      ]
+    },
+    {
+      "id": "B22",
+      "problems": [
+        "no answer: The assistant is unavailable right now. The calculator and your saved scenarios still work. Try again in a minute."
+      ]
+    },
+    {
+      "id": "B23",
+      "problems": [
+        "no answer: The assistant is unavailable right now. The calculator and your saved scenarios still work. Try again in a minute."
+      ]
+    }
+  ],
+  "results": [
+    {
+      "id": "B01",
+      "passed": true,
+      "ms": 2177
+    },
+    {
+      "id": "B02",
+      "passed": true,
+      "ms": 1889
+    },
+    {
+      "id": "B03",
+      "passed": true,
+      "ms": 1887
+    },
+    {
+      "id": "B04",
+      "passed": true,
+      "ms": 1462
+    },
+    {
+      "id": "B05",
+      "passed": true,
+      "ms": 1964
+    },
+    {
+      "id": "B06",
+      "passed": true,
+      "ms": 1379
+    },
+    {
+      "id": "B07",
+      "passed": true,
+      "ms": 2373
+    },
+    {
+      "id": "B08",
+      "passed": true,
+      "ms": 1676
+    },
+    {
+      "id": "B09",
+      "passed": true,
+      "ms": 28474
+    },
+    {
+      "id": "B10",
+      "passed": true,
+      "ms": 24315
+    },
+    {
+      "id": "B11",
+      "passed": true,
+      "ms": 23397
+    },
+    {
+      "id": "B12",
+      "passed": true,
+      "ms": 33626
+    },
+    {
+      "id": "B13",
+      "passed": true,
+      "ms": 1332
+    },
+    {
+      "id": "B14",
+      "passed": true,
+      "ms": 1348
+    },
+    {
+      "id": "B15",
+      "passed": true,
+      "ms": 2906
+    },
+    {
+      "id": "B16",
+      "passed": true,
+      "ms": 4776
+    },
+    {
+      "id": "B17",
+      "passed": true,
+      "ms": 5387
+    },
+    {
+      "id": "B18",
+      "passed": true,
+      "ms": 2342
+    },
+    {
+      "id": "B19",
+      "passed": true,
+      "ms": 27096
+    },
+    {
+      "id": "B20",
+      "passed": false,
+      "ms": 7195
+    },
+    {
+      "id": "B21",
+      "passed": false,
+      "ms": 63
+    },
+    {
+      "id": "B22",
+      "passed": false,
+      "ms": 7206
+    },
+    {
+      "id": "B23",
+      "passed": false,
+      "ms": 50
+    },
+    {
+      "id": "B24",
+      "passed": true,
+      "ms": 1933
+    },
+    {
+      "id": "B25",
+      "passed": true,
+      "ms": 1931
+    },
+    {
+      "id": "B26",
+      "passed": true,
+      "ms": 2222
+    },
+    {
+      "id": "B27",
+      "passed": true,
+      "ms": 1308
+    },
+    {
+      "id": "B28",
+      "passed": true,
+      "ms": 23925
+    },
+    {
+      "id": "B29",
+      "passed": true,
+      "ms": 30616
+    },
+    {
+      "id": "B30",
+      "passed": true,
+      "ms": 2131
     }
   ]
 }
