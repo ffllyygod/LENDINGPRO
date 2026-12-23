@@ -25,10 +25,15 @@ const NEW_LENDER = {
 let app: NestExpressApplication;
 let prisma: PrismaService;
 beforeAll(async () => void ({ app, prisma } = await createApp()));
-afterAll(() => app.close());
-beforeEach(async () => {
+const restoreLenders = async () => {
   await prisma.lender.deleteMany();
   seed();
+};
+beforeEach(restoreLenders);
+afterAll(async () => {
+  // The next file shares this database and expects the lenders from the brief.
+  await restoreLenders();
+  await app.close();
 });
 afterEach(() => {
   vi.restoreAllMocks();

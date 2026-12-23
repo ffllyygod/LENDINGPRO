@@ -15,6 +15,8 @@
 
 **Bugs the real AI found** — The scripted tests passed, but two real replies failed. "Drop the buffer by 0.5%" came back as -0.5, and "a low buffer" came back with no value. The schema refused both and lost the whole form. Now one unclear rule becomes a note.
 
+**Bug found by CI** — Everything passed locally, but CI ran the test files in another order. The last lender test left an extra lender in the shared test database, so 13 assistant tests failed. The lender tests now restore the brief's lenders when they finish. Running the files in that order and in two random orders passes.
+
 **Proof** — 359 API unit, 111 integration, 52 web unit and 40 browser tests. 14 of 14 descriptions with the real model. All main screens were measured at 320, 360, 390, 430, 768 and 1024px, and none scrolls sideways.
 
 **Not checked** — Descriptions in other languages, a real phone, Safari and Firefox.
