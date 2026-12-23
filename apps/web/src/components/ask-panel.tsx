@@ -80,7 +80,7 @@ export function AskPanel({ calculation, outdated, busy, onUse, onRulesChanged }:
   return (
     <section
       aria-labelledby="ask-title"
-      className="flex flex-col rounded-lg border border-line bg-white xl:sticky xl:top-6 xl:max-h-[calc(100dvh-6rem)]"
+      className="card flex flex-col xl:sticky xl:top-6 xl:max-h-[calc(100dvh-6rem)]"
     >
       <h2 id="ask-title" className="px-5 pt-5 text-xl font-bold tracking-tight">
         Ask about this scenario
@@ -102,7 +102,7 @@ export function AskPanel({ calculation, outdated, busy, onUse, onRulesChanged }:
                     type="button"
                     disabled={outdated}
                     onClick={() => suggest(starter)}
-                    className="min-h-11 w-full py-2.5 text-left font-semibold text-cobalt hover:underline disabled:cursor-not-allowed disabled:opacity-55"
+                    className="min-h-11 w-full py-2.5 text-left font-semibold text-brand hover:underline disabled:cursor-not-allowed disabled:opacity-55"
                   >
                     {starter}
                   </button>

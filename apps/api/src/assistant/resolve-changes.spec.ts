@@ -38,6 +38,24 @@ describe('changes the question supports', () => {
     expect(patchOf(test(question, { changes }))).toEqual(expected);
   });
 
+  it('changes an amount that was typed by the week, and keeps the others as typed', () => {
+    const livingMonthly = { amount: '1000', per: 'week' } as const;
+    const weekly: ScenarioInputs = {
+      ...CASE_2,
+      rentMonthly: '2600',
+      livingMonthly: '4333.33',
+      enteredAs: { rentMonthly: { amount: '600', per: 'week' }, livingMonthly },
+    };
+    const raised = test(
+      'Raise rent by $500',
+      { changes: [change('rentMonthly', 'increase_by', 500)] },
+      weekly,
+    );
+    expect(patchOf(raised)).toEqual({ rentMonthly: '3100' });
+    expect(raised).toMatchObject({ inputs: { rentMonthly: '3100', enteredAs: { livingMonthly } } });
+    expect(raised.ok && raised.inputs.enteredAs).toEqual({ livingMonthly });
+  });
+
   it('never changes the baseline object', () => {
     const before = structuredClone(CASE_2);
     test('Reduce card limits to $5,000', { changes: [change('cardLimits', 'set', 5000)] });

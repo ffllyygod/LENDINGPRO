@@ -1,6 +1,7 @@
 'use client';
 
-import type { CalculationResponse, FieldError } from '@api/contracts';
+import type { CalculationResponse, FieldError, PayPeriod, PeriodField } from '@api/contracts';
+import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { ApiFailure, api } from '@/lib/api';
 import {
@@ -14,29 +15,25 @@ import {
   toRequest,
 } from '@/lib/draft';
 import { formatSavedAt } from '@/lib/format';
+import { type SavedRef, keepWork, keptWork } from '@/lib/kept-work';
 import { AskPanel } from './ask-panel';
 import { ClientReport } from './client-report';
 import { Comparison } from './comparison';
 import { InputsForm } from './inputs-form';
 import { ScenarioList } from './scenario-list';
 import { ServerStatus } from './server-status';
-
-interface SavedRef {
-  id: string;
-  name: string;
-  revision: number;
-  updatedAt: string;
-  draft: Draft;
-}
+import { SiteHeader } from './site-header';
 
 type Task = 'calculate' | 'save' | 'open';
 
 export function Workspace() {
-  const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
-  const [name, setName] = useState('');
-  const [calculation, setCalculation] = useState<CalculationResponse | null>(null);
-  const [saved, setSaved] = useState<SavedRef | null>(null);
-  const [rulesAreCurrent, setRulesAreCurrent] = useState(true);
+  // Set when the user comes back from the lender rules.
+  const [before] = useState(keptWork);
+  const [draft, setDraft] = useState<Draft>(before?.draft ?? EMPTY_DRAFT);
+  const [name, setName] = useState(before?.name ?? '');
+  const [calculation, setCalculation] = useState<CalculationResponse | null>(before?.calculation ?? null);
+  const [saved, setSaved] = useState<SavedRef | null>(before?.saved ?? null);
+  const [rulesAreCurrent, setRulesAreCurrent] = useState(before?.rulesAreCurrent ?? true);
 
   const [errors, setErrors] = useState<FieldError[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
@@ -55,6 +52,22 @@ export function Workspace() {
   useEffect(() => {
     latestRules.current = calculation?.rulesVersion ?? null;
   }, [calculation]);
+
+  useEffect(() => {
+    keepWork({ draft, name, calculation, saved, rulesAreCurrent });
+  }, [draft, name, calculation, saved, rulesAreCurrent]);
+
+  // The rules may have been edited since. If this check fails, saving still finds out.
+  useEffect(() => {
+    const usedRules = before?.calculation?.rulesVersion;
+    if (!usedRules) return;
+    api.lenderRules().then(
+      ({ rulesVersion }) => {
+        if (rulesVersion !== usedRules && latestRules.current === usedRules) setRulesAreCurrent(false);
+      },
+      () => undefined,
+    );
+  }, [before]);
 
   useEffect(() => {
     if (!focusTarget) return;
@@ -116,6 +129,11 @@ export function Workspace() {
 
   function changeField(field: FieldName, value: string) {
     setDraft((current) => ({ ...current, [field]: value }));
+    setErrors((current) => current.filter((error) => error.path !== field));
+  }
+
+  function changePeriod(field: PeriodField, per: PayPeriod) {
+    setDraft((current) => ({ ...current, per: { ...current.per, [field]: per } }));
     setErrors((current) => current.filter((error) => error.path !== field));
   }
 
@@ -202,201 +220,208 @@ export function Workspace() {
   return (
     <>
       {calculation && <ClientReport title={title} calculation={calculation} outdated={outdated} />}
-      <div
-        className={`mx-auto max-w-[70rem] px-4 sm:px-8 ${calculation ? 'xl:max-w-[92rem] print:hidden' : ''}`}
-      >
-        <header className="flex min-h-18 items-center justify-between gap-3">
-          <span className="text-lg font-bold tracking-tight">LendingPro</span>
-          <nav aria-label="Scenarios" className="-mr-2 flex sm:-mr-3">
-            {(calculation !== null || hasUnsavedWork) && (
-              <button
-                type="button"
-                className="btn btn-quiet px-2 sm:px-3"
-                onClick={() => startWith(EMPTY_DRAFT, '')}
-              >
-                New
-              </button>
-            )}
-            <button type="button" className="btn btn-quiet px-2 sm:px-3" onClick={() => setListIsOpen(true)}>
-              Saved scenarios
+      <div className={calculation ? 'print:hidden' : ''}>
+        <SiteHeader current="/">
+          {(calculation !== null || hasUnsavedWork) && (
+            <button
+              type="button"
+              className="btn btn-dark px-1.5 max-sm:text-sm sm:px-3"
+              onClick={() => startWith(EMPTY_DRAFT, '')}
+            >
+              New
             </button>
-          </nav>
-        </header>
+          )}
+          <button
+            type="button"
+            className="btn btn-dark px-1.5 max-sm:text-sm sm:px-3"
+            onClick={() => setListIsOpen(true)}
+          >
+            Saved<span className="max-sm:sr-only">&nbsp;scenarios</span>
+          </button>
+        </SiteHeader>
 
         <main>
-          <h1
-            className={
-              calculation
-                ? 'sr-only'
-                : 'mt-8 max-w-2xl text-4xl font-bold tracking-tight text-balance sm:text-5xl'
-            }
-          >
-            How much can your client borrow?
-          </h1>
-          {!calculation && (
-            <div className="mt-4 mb-10">
-              <p className="max-w-prose text-lg text-muted">
-                Enter one household to see what each lender would offer, and the reason behind every amount.
-              </p>
-              <p className="mt-5">
-                Or try an example:{' '}
-                {SAMPLES.map((sample, index) => (
-                  <span key={sample.label} className="mr-5 inline-block">
-                    <button
-                      type="button"
-                      disabled={busy}
-                      className="link min-h-11"
-                      onClick={() => startWith(sample.draft, sample.label)}
-                    >
-                      {sample.label}
-                    </button>
-                    {index < SAMPLES.length - 1 && <span className="sr-only">, </span>}
-                  </span>
-                ))}
-              </p>
+          {calculation ? (
+            <h1 className="sr-only">How much can your client borrow?</h1>
+          ) : (
+            <div className="on-dark bg-brand-deep pt-8 pb-24 text-white sm:pt-12">
+              <div className="mx-auto max-w-[70rem] px-4 sm:px-8">
+                <h1 className="max-w-2xl text-4xl font-bold tracking-tight text-balance sm:text-5xl">
+                  How much can your client borrow?
+                </h1>
+                <p className="mt-4 max-w-prose text-lg text-white/80">
+                  Enter one household to see what each lender would offer, and the reason behind every amount.
+                </p>
+                <p className="mt-7">Start with an example, or fill in the form.</p>
+                <ul className="mt-3 flex flex-wrap gap-2">
+                  {SAMPLES.map((sample) => (
+                    <li key={sample.label}>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        className="btn btn-dark border border-white/45 text-left"
+                        onClick={() => startWith(sample.draft, sample.label)}
+                      >
+                        {sample.label}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             </div>
           )}
-          <ServerStatus />
-
-          <div role="alert">
-            {problem && (
-              <p className="my-6 border-l-4 border-danger bg-danger/5 px-5 py-4 font-semibold">{problem}</p>
-            )}
-          </div>
-          <p role="status" className="sr-only">
-            {task === 'calculate' && 'Calculating'}
-            {task === 'open' && 'Opening scenario'}
-          </p>
-
           <div
-            className={
-              calculation
-                ? 'xl:grid xl:grid-cols-[minmax(0,1fr)_22rem] xl:grid-rows-[auto_1fr] xl:gap-x-6'
-                : ''
-            }
+            className={`mx-auto px-4 sm:px-8 ${calculation ? 'max-w-[70rem] pt-6 xl:max-w-[92rem]' : '-mt-14 max-w-[70rem]'}`}
           >
-            {calculation && (
-              <section
-                aria-label="Results"
-                className="-mx-4 bg-wash px-4 pt-6 pb-8 sm:-mx-8 sm:rounded-lg sm:px-8 xl:mr-0 xl:pr-6"
-              >
-                {outdated && (
-                  <div
-                    role="status"
-                    className="mb-8 flex flex-wrap items-center justify-between gap-3 bg-amber-wash px-5 py-3 text-amber"
-                  >
-                    <p>
-                      {inputsChanged
-                        ? 'You changed the details below. These results are for the earlier ones.'
-                        : 'Lender rules have changed since this was calculated. These are the earlier results.'}
-                    </p>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      className="btn btn-outline"
-                      onClick={() => calculate()}
-                    >
-                      Calculate again
-                    </button>
-                  </div>
-                )}
-                <Comparison key={saved?.id ?? 'draft'} calculation={calculation} headingRef={headingRef} />
-                <form
-                  className="mt-8 flex flex-wrap items-end gap-3 border-t border-line pt-6"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    save(false);
-                  }}
+            <ServerStatus />
+
+            <div role="alert">
+              {problem && (
+                <p className="mb-6 border-l-4 border-danger bg-white px-5 py-4 font-semibold">{problem}</p>
+              )}
+            </div>
+            <p role="status" className="sr-only">
+              {task === 'calculate' && 'Calculating'}
+              {task === 'open' && 'Opening scenario'}
+            </p>
+
+            <div
+              className={
+                calculation
+                  ? 'xl:grid xl:grid-cols-[minmax(0,1fr)_22rem] xl:grid-rows-[auto_1fr] xl:gap-x-6'
+                  : ''
+              }
+            >
+              {calculation && (
+                <section
+                  aria-label="Results"
+                  className="card overflow-hidden max-sm:-mx-4 max-sm:rounded-none max-sm:border-x-0"
                 >
-                  <div className="min-w-0 basis-full sm:max-w-md sm:flex-1 sm:basis-60">
-                    <label htmlFor="scenario-name" className="block text-sm text-muted">
-                      Scenario name
-                    </label>
-                    <input
-                      id="scenario-name"
-                      value={name}
-                      maxLength={80}
-                      placeholder="Name this scenario"
-                      autoComplete="off"
-                      onChange={(event) => setName(event.target.value)}
-                      aria-describedby="save-status"
-                      className="mt-1 min-h-11 w-full rounded-md border border-field bg-white px-3 font-semibold placeholder:font-normal placeholder:text-muted"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    disabled={busy || outdated || savedIsCurrent || name.trim() === ''}
-                    className="btn btn-primary"
+                  {outdated && (
+                    <div
+                      role="status"
+                      className="flex flex-wrap items-center justify-between gap-3 bg-amber-wash px-4 py-3 text-amber sm:px-8"
+                    >
+                      <p>
+                        {inputsChanged
+                          ? 'You changed the details below. These results are for the earlier ones.'
+                          : 'Lender rules have changed since this was calculated. These are the earlier results.'}
+                      </p>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        className="btn btn-outline"
+                        onClick={() => calculate()}
+                      >
+                        Calculate again
+                      </button>
+                    </div>
+                  )}
+                  <Comparison key={saved?.id ?? 'draft'} calculation={calculation} headingRef={headingRef} />
+                  <form
+                    className="mx-4 mt-6 flex flex-wrap items-end gap-3 border-t border-line pt-5 pb-6 sm:mx-8"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      save(false);
+                    }}
                   >
-                    Save
-                  </button>
-                  {saved && (
+                    <div className="min-w-0 basis-full sm:max-w-md sm:flex-1 sm:basis-60">
+                      <label htmlFor="scenario-name" className="block text-sm text-muted">
+                        Scenario name
+                      </label>
+                      <input
+                        id="scenario-name"
+                        value={name}
+                        maxLength={80}
+                        placeholder="Name this scenario"
+                        autoComplete="off"
+                        onChange={(event) => setName(event.target.value)}
+                        aria-describedby="save-status"
+                        className="mt-1 min-h-11 w-full rounded-md border border-field bg-white px-3 font-semibold placeholder:font-normal placeholder:text-muted"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={busy || outdated || savedIsCurrent || name.trim() === ''}
+                      className="btn btn-primary"
+                    >
+                      Save
+                    </button>
+                    {saved && (
+                      <button
+                        type="button"
+                        disabled={busy || outdated}
+                        className="btn btn-quiet px-3"
+                        onClick={() => save(true)}
+                      >
+                        Save as new
+                      </button>
+                    )}
+                    <span id="save-status" role="status" className="self-center text-sm text-muted sm:pt-6">
+                      {saveStatus()}
+                    </span>
                     <button
                       type="button"
                       disabled={busy || outdated}
                       className="btn btn-quiet px-3"
-                      onClick={() => save(true)}
+                      onClick={printReport}
                     >
-                      Save as new
+                      Print or save PDF
                     </button>
-                  )}
-                  <span id="save-status" role="status" className="self-center text-sm text-muted sm:pt-6">
-                    {saveStatus()}
-                  </span>
-                  <button
-                    type="button"
-                    disabled={busy || outdated}
-                    className="btn btn-quiet px-3"
-                    onClick={printReport}
-                  >
-                    Print or save PDF
-                  </button>
-                </form>
-              </section>
-            )}
+                  </form>
+                </section>
+              )}
 
-            {calculation && (
-              <div className="mt-8 xl:col-start-2 xl:row-span-2 xl:row-start-1 xl:mt-0">
-                <AskPanel
-                  key={clientNumber}
-                  calculation={calculation}
-                  outdated={outdated}
-                  busy={busy}
-                  onUse={applyVariant}
-                  onRulesChanged={(askedWith) => {
-                    // A late answer must not mark newer results as out of date.
-                    if (askedWith === latestRules.current) setRulesAreCurrent(false);
-                  }}
-                />
-              </div>
-            )}
+              {calculation && (
+                <div className="mt-8 xl:col-start-2 xl:row-span-2 xl:row-start-1 xl:mt-0">
+                  <AskPanel
+                    key={clientNumber}
+                    calculation={calculation}
+                    outdated={outdated}
+                    busy={busy}
+                    onUse={applyVariant}
+                    onRulesChanged={(askedWith) => {
+                      // A late answer must not mark newer results as out of date.
+                      if (askedWith === latestRules.current) setRulesAreCurrent(false);
+                    }}
+                  />
+                </div>
+              )}
 
-            <section aria-labelledby="details-title" className={calculation ? 'mt-12' : ''}>
-              <h2
-                id="details-title"
-                className={calculation ? 'mb-6 text-2xl font-bold tracking-tight' : 'sr-only'}
+              <section
+                aria-labelledby="details-title"
+                className={`card px-4 max-sm:-mx-4 max-sm:rounded-none max-sm:border-x-0 sm:px-8 ${calculation ? 'mt-6' : ''}`}
               >
-                Client details
-              </h2>
-              <InputsForm
-                draft={draft}
-                errors={errors}
-                busy={busy}
-                submitLabel={calculation ? 'Calculate again' : 'Calculate'}
-                errorSummaryRef={errorSummaryRef}
-                onChange={changeField}
-                onSubmit={() => calculate()}
-              />
-            </section>
+                <h2
+                  id="details-title"
+                  className={calculation ? 'pt-6 text-2xl font-bold tracking-tight' : 'sr-only'}
+                >
+                  Client details
+                </h2>
+                <InputsForm
+                  draft={draft}
+                  counted={inputsChanged ? null : (calculation?.inputs ?? null)}
+                  errors={errors}
+                  busy={busy}
+                  submitLabel={calculation ? 'Calculate again' : 'Calculate'}
+                  errorSummaryRef={errorSummaryRef}
+                  onChange={changeField}
+                  onPeriodChange={changePeriod}
+                  onSubmit={() => calculate()}
+                />
+              </section>
+            </div>
           </div>
         </main>
 
-        <footer className="mt-16 border-t border-line py-8 text-sm text-muted">
+        <footer
+          className={`mx-auto mt-4 max-w-[70rem] px-4 py-8 text-sm text-muted sm:px-8 ${calculation ? 'xl:max-w-[92rem]' : ''}`}
+        >
           <p className="max-w-prose">
             Estimates only, using{' '}
-            <a href="/lenders" target="_blank" className="link">
-              made-up lender rules<span className="sr-only"> (opens in a new tab)</span>
-            </a>
+            <Link href="/lenders" className="link">
+              made-up lender rules
+            </Link>
             . This is not a loan approval or financial advice. Please don&rsquo;t enter real client details.
           </p>
         </footer>

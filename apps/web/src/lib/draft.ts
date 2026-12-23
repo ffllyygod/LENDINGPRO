@@ -1,8 +1,8 @@
-import type { FieldError, ScenarioInputs } from '@api/contracts';
+import type { FieldError, InputField, PayPeriod, PeriodField, ScenarioInputs } from '@api/contracts';
 
 /** What the form holds: exactly what was typed, so nothing is lost or guessed. */
-export type Draft = Record<keyof ScenarioInputs, string>;
-export type FieldName = keyof Draft;
+export type FieldName = InputField;
+export type Draft = Record<FieldName, string> & { per: Record<PeriodField, PayPeriod> };
 
 export const EMPTY_DRAFT: Draft = {
   applicantType: '',
@@ -15,7 +15,36 @@ export const EMPTY_DRAFT: Draft = {
   loanBalances: '',
   cardLimits: '',
   termYears: '30',
+  per: {
+    netMonthly: 'month',
+    grossAnnual: 'year',
+    rentMonthly: 'month',
+    livingMonthly: 'month',
+    repaymentsMonthly: 'month',
+  },
 };
+
+/** The period each amount is counted in, which is also where its dropdown starts. */
+const COUNTED_PER = EMPTY_DRAFT.per;
+export const hasPeriod = (name: string): name is PeriodField => Object.hasOwn(COUNTED_PER, name);
+
+export const PERIODS: { value: PayPeriod; label: string }[] = [
+  { value: 'week', label: 'a week' },
+  { value: 'fortnight', label: 'a fortnight' },
+  { value: 'month', label: 'a month' },
+  { value: 'year', label: 'a year' },
+];
+export const periodLabel = (per: PayPeriod) => PERIODS.find(({ value }) => value === per)!.label;
+
+const HOW_COUNTED: Record<PayPeriod, string> = {
+  week: 'Counted as 52 weeks a year',
+  fortnight: 'Counted as 26 fortnights a year',
+  month: 'Counted as 12 months a year',
+  year: 'Spread over 12 months',
+};
+/** How an amount in another period will be counted. Null when no conversion is needed. */
+export const howCounted = (name: PeriodField, per: PayPeriod) =>
+  per === COUNTED_PER[name] ? null : HOW_COUNTED[per];
 
 export interface FieldInfo {
   name: Exclude<FieldName, 'applicantType'>;
@@ -90,22 +119,32 @@ export function groupThousands(text: string): string {
 }
 
 export function toDraft(inputs: ScenarioInputs): Draft {
-  const draft = { ...EMPTY_DRAFT };
-  for (const name of Object.keys(EMPTY_DRAFT) as FieldName[]) draft[name] = String(inputs[name]);
+  const draft: Draft = { ...EMPTY_DRAFT, applicantType: inputs.applicantType, per: { ...COUNTED_PER } };
   for (const { name, money: isMoney } of FIELD_GROUPS.flatMap((group) => group.fields)) {
-    if (isMoney) draft[name] = groupThousands(draft[name]);
+    const entered = hasPeriod(name) ? inputs.enteredAs?.[name] : undefined;
+    if (hasPeriod(name) && entered) draft.per[name] = entered.per;
+    const text = entered?.amount ?? String(inputs[name]);
+    draft[name] = isMoney ? groupThousands(text) : text;
   }
   return draft;
 }
 
-/** Builds the request. Whole numbers are sent as numbers, money as text. */
-export function toRequest(draft: Draft): Record<FieldName, string | number> {
+/**
+ * Builds the request. Whole numbers are sent as numbers, money as text. An
+ * amount in another pay period is sent as typed: only the API converts it.
+ */
+export function toRequest(draft: Draft): Record<string, unknown> {
   const request: Record<string, string | number> = { applicantType: draft.applicantType };
+  const enteredAs: Partial<Record<PeriodField, { amount: string; per: PayPeriod }>> = {};
   for (const { name, money: isMoney } of FIELD_GROUPS.flatMap((group) => group.fields)) {
     const text = clean(draft[name]);
-    request[name] = isMoney || text === '' ? text : Number(text);
+    if (hasPeriod(name) && draft.per[name] !== COUNTED_PER[name]) {
+      enteredAs[name] = { amount: text, per: draft.per[name] };
+    } else {
+      request[name] = isMoney || text === '' ? text : Number(text);
+    }
   }
-  return request as Record<FieldName, string | number>;
+  return Object.keys(enteredAs).length > 0 ? { ...request, enteredAs } : request;
 }
 
 /** True when both drafts would send the same request, however they were typed. */

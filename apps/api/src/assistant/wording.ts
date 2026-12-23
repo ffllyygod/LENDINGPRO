@@ -1,5 +1,5 @@
 import { Decimal } from 'decimal.js';
-import type { InputChange, LenderResult, LimitType, ScenarioInputs } from '../contracts.ts';
+import type { InputChange, InputField, LenderResult, LimitType, ScenarioInputs } from '../contracts.ts';
 
 /** "$5,660.01", or "$935,000" when there are no cents. The sign is left to the sentence. */
 export function money(amount: string | Decimal): string {
@@ -21,7 +21,7 @@ export const years = (count: number) => `${count} ${count === 1 ? 'year' : 'year
 export const limitWords = (limit: LimitType) =>
   limit === 'dti' ? 'debt-to-income (DTI)' : 'the monthly budget';
 
-const FIELD_TEXT: Record<keyof ScenarioInputs, { label: string; verb: 'goes' | 'go'; unit: string }> = {
+const FIELD_TEXT: Record<InputField, { label: string; verb: 'goes' | 'go'; unit: string }> = {
   applicantType: { label: 'The application', verb: 'goes', unit: '' },
   dependants: { label: 'Dependants', verb: 'go', unit: '' },
   netMonthly: { label: 'Net income', verb: 'goes', unit: ' a month' },

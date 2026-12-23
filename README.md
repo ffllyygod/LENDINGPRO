@@ -14,6 +14,8 @@ The API runs on a free plan that sleeps after 15 idle minutes, so the first calc
 3. Ask "How much would the limit change if the credit card limit dropped to $5,000?"
 4. Save the scenario, reload the page and open it again from **Saved scenarios**.
 5. Choose **Print or save PDF** for a client copy, one page for up to four lenders.
+6. Change **Living expenses** to an amount **a week** and calculate again.
+7. Open **Lender rules** at the top. Your work is still there when you come back.
 
 The lenders and sample clients are made up. Please don't enter real client details.
 
@@ -92,6 +94,7 @@ There is one calculator: [`calculate.ts`](apps/api/src/calculations/calculate.ts
 | Every result carries a version of the rules. Saving or asking with old rules is refused | Nobody saves an amount that the current rules no longer give | The user has to calculate again |
 | No accounts. A random cookie owns the saved scenarios | Accounts are outside the brief | Clearing cookies loses access to saved work |
 | Free AI models from two providers, NVIDIA then OpenRouter | One slow or full service does not stop the assistant | More code than a single call. Free models can change without notice |
+| Amounts typed by the week, fortnight, month or year are converted by the API, through a full year | One place for all sums, and four weeks are not a month. The typed amount is kept, so it reopens as typed | The converted amount appears only after calculating |
 | One password for lender rules, and anyone can read them | Reviewers can see the rules but cannot change results for everyone | No record of who made a change |
 | PDF export uses the browser's print window | No PDF library. Only a small print page to maintain | One extra step for the user |
 
@@ -127,6 +130,7 @@ The held-out questions were written before the prompt was tuned. Only the first 
 - **Equal highest lenders** are all highlighted, as A and C are in case 2.
 - **"Holding them back the most"** has no single answer, because each lender can have a different limit. The assistant names each limit, then tests up to five fixed changes and shows the effect of each.
 - **Paying off a credit card** does not raise the amount, because the rules use the card's limit and not its balance.
+- **Pay periods.** A year has 52 weeks, 26 fortnights or 12 months. Converted amounts are rounded to the cent.
 - **Input ranges.** Up to 100 dependants, 1 to 100 years, and up to $999,999,999.99 for each amount.
 
 ## How AI tools were used
@@ -149,7 +153,9 @@ The full record is in the [development journal](docs/journal).
 ## Known gaps
 
 - Not tested with a screen reader, in Safari or Firefox, or on a real phone.
+- The assistant tests monthly changes only. Asked about "$50 more rent a week", it asks for the monthly amount.
 - The assistant has no memory. "And for Lender B?" needs to be asked in full.
+- Opening **Lender rules** keeps the form and results, but clears the chat. Reloading the page clears all unsaved work.
 - Rate limits are kept in the API's memory. They reset on restart and would need a shared store to run more than one copy. Limits by address can be avoided by calling the API directly, so a determined script could still fill the free database.
 - Saved scenarios cannot be deleted, and the list shows the newest 100.
 - There is no staging site or automatic rollback. A failed step stops the release.

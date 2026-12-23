@@ -30,7 +30,7 @@ export function LimitBars({ result, scale }: { result: LenderResult; scale: numb
             </div>
             <div aria-hidden className="mt-1 h-2 rounded-sm bg-line/50">
               <div
-                className={`h-full rounded-sm transition-[width] duration-500 motion-reduce:transition-none ${applies ? 'bg-cobalt' : 'bg-pale'}`}
+                className={`h-full rounded-sm transition-[width] duration-500 motion-reduce:transition-none ${applies ? 'bg-brand' : 'bg-pale'}`}
                 style={{ width: `${(Number(amount) / scale) * 100}%` }}
               />
             </div>

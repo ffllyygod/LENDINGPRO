@@ -1,21 +1,51 @@
 'use client';
 
-import type { FieldError } from '@api/contracts';
+import type { FieldError, PayPeriod, PeriodField, ScenarioInputs } from '@api/contracts';
 import { type FormEvent, type RefObject } from 'react';
-import { type Draft, FIELD_GROUPS, FIELD_LABELS, type FieldName } from '@/lib/draft';
+import {
+  type Draft,
+  EMPTY_DRAFT,
+  FIELD_GROUPS,
+  FIELD_LABELS,
+  type FieldName,
+  hasPeriod,
+  howCounted,
+  periodLabel,
+} from '@/lib/draft';
+import { formatMoney } from '@/lib/format';
 import { FieldHelp, NumberField } from './number-field';
 
 interface Props {
   draft: Draft;
+  /** What the API counted for this draft, or null until it has been calculated. */
+  counted: ScenarioInputs | null;
   errors: FieldError[];
   busy: boolean;
   submitLabel: string;
   errorSummaryRef: RefObject<HTMLDivElement | null>;
   onChange: (name: FieldName, value: string) => void;
+  onPeriodChange: (name: PeriodField, per: PayPeriod) => void;
   onSubmit: () => void;
 }
 
-export function InputsForm({ draft, errors, busy, submitLabel, errorSummaryRef, onChange, onSubmit }: Props) {
+/** Replaces a field's hint when its amount has to be converted. */
+function convertedHint(name: PeriodField, draft: Draft, counted: ScenarioInputs | null): string | null {
+  const rule = howCounted(name, draft.per[name]);
+  if (rule === null || counted === null) return rule;
+  return `Counted as ${formatMoney(counted[name])} ${periodLabel(EMPTY_DRAFT.per[name])}`;
+}
+
+export function InputsForm({
+  draft,
+  counted,
+  errors,
+  busy,
+  submitLabel,
+  errorSummaryRef,
+  onChange,
+  onPeriodChange,
+  onSubmit,
+}: Props) {
   const errorFor = (name: string) => errors.find((error) => error.path === name)?.message;
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -29,7 +59,7 @@ export function InputsForm({ draft, errors, busy, submitLabel, errorSummaryRef, 
           ref={errorSummaryRef}
           tabIndex={-1}
           role="alert"
-          className="mb-8 border-l-4 border-danger bg-danger/5 px-5 py-4"
+          className="my-6 border-l-4 border-danger bg-danger/5 px-5 py-4"
         >
           <p className="font-semibold">
             {errors.length === 1 ? 'One detail needs fixing' : `${errors.length} details need fixing`}
@@ -49,14 +79,14 @@ export function InputsForm({ draft, errors, busy, submitLabel, errorSummaryRef, 
       {FIELD_GROUPS.map((group, index) => (
         <fieldset
           key={group.title}
-          className="border-t border-line py-7 lg:grid lg:grid-cols-[15rem_1fr] lg:gap-x-10"
+          className="border-line py-7 not-first-of-type:border-t lg:grid lg:grid-cols-[15rem_1fr] lg:gap-x-10"
         >
           {/* A floated legend can take part in the grid; a plain one cannot. */}
           <legend className="float-left mb-5 w-full lg:mb-0">
             <span className="block text-lg font-semibold">{group.title}</span>
             <span className="mt-1 block text-sm text-muted">{group.note}</span>
           </legend>
-          <div className="clear-both grid gap-x-6 gap-y-6 sm:grid-cols-2 lg:clear-none">
+          <div className="clear-both grid grid-cols-1 gap-x-6 gap-y-6 sm:grid-cols-2 lg:clear-none">
             {index === 0 && (
               <ApplicantType
                 value={draft.applicantType}
@@ -64,20 +94,27 @@ export function InputsForm({ draft, errors, busy, submitLabel, errorSummaryRef, 
                 onChange={(value) => onChange('applicantType', value)}
               />
             )}
-            {group.fields.map((field) => (
-              <NumberField
-                key={field.name}
-                field={field}
-                value={draft[field.name]}
-                error={errorFor(field.name)}
-                onChange={(value) => onChange(field.name, value)}
-              />
-            ))}
+            {group.fields.map((field) => {
+              const { name } = field;
+              const hint = (hasPeriod(name) && convertedHint(name, draft, counted)) || field.hint;
+              return (
+                <NumberField
+                  key={name}
+                  field={{ ...field, hint }}
+                  value={draft[name]}
+                  error={errorFor(name)}
+                  onChange={(value) => onChange(name, value)}
+                  {...(hasPeriod(name) && {
+                    period: { value: draft.per[name], onChange: (per) => onPeriodChange(name, per) },
+                  })}
+                />
+              );
+            })}
           </div>
         </fieldset>
       ))}
 
-      <div className="border-t border-line pt-6 lg:pl-[17.5rem]">
+      <div className="border-t border-line py-6 lg:pl-[17.5rem]">
         <button type="submit" disabled={busy} className="btn btn-primary w-full px-8 text-lg sm:w-auto">
           {busy ? 'Calculating\u2026' : submitLabel}
         </button>
@@ -104,7 +141,7 @@ function ApplicantType({
         {(['single', 'couple'] as const).map((option, index) => (
           <label
             key={option}
-            className="flex min-h-12 items-center justify-center gap-2 rounded-md border border-field capitalize has-checked:border-cobalt has-checked:bg-cobalt has-checked:text-white has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-cobalt"
+            className="flex min-h-12 items-center justify-center gap-2 rounded-md border border-field capitalize has-checked:border-brand has-checked:bg-brand has-checked:text-white has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-brand"
           >
             <input
               id={index === 0 ? 'applicantType' : undefined}

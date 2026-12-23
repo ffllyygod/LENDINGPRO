@@ -60,7 +60,7 @@ export function ScenarioList({ openId, onOpen, onClose }: Props) {
                   className="group flex w-full items-baseline justify-between gap-4 py-4 text-left hover:bg-wash"
                 >
                   <span className="min-w-0">
-                    <span className="block font-semibold break-words group-hover:text-cobalt">
+                    <span className="block font-semibold break-words group-hover:text-brand">
                       {scenario.name}
                     </span>
                     <span className="mt-0.5 block text-sm text-muted">

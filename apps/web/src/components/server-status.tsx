@@ -29,13 +29,13 @@ export function ServerStatus() {
   return (
     <div role="status">
       {status === 'waking' && (
-        <p className="mt-6 bg-amber-wash px-5 py-3 text-amber">
+        <p className="mb-6 bg-amber-wash px-5 py-3 text-amber">
           The calculator is starting up. This can take about a minute after a quiet spell. You can fill in the
           form now.
         </p>
       )}
       {status === 'down' && (
-        <p className="mt-6 bg-amber-wash px-5 py-3 text-amber">
+        <p className="mb-6 bg-amber-wash px-5 py-3 text-amber">
           The calculator isn&rsquo;t answering.{' '}
           <button
             type="button"

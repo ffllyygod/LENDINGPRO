@@ -118,12 +118,12 @@ test('names every invalid field and keeps what was typed', async ({ page }) => {
   await expect(summary.getByRole('link')).toHaveCount(9);
 
   await loadCouple(page);
-  await page.getByLabel('Net income').fill('-5');
+  await page.getByRole('textbox', { name: 'Net income' }).fill('-5');
   await calculateAgain(page).click();
   await page.getByRole('link', { name: 'Net income cannot be negative' }).click();
-  await expect(page.getByLabel('Net income')).toBeFocused();
-  await expect(page.getByLabel('Net income')).toHaveValue('-5');
-  await expect(page.getByLabel('Gross income')).toHaveValue('160,000');
+  await expect(page.getByRole('textbox', { name: 'Net income' })).toBeFocused();
+  await expect(page.getByRole('textbox', { name: 'Net income' })).toHaveValue('-5');
+  await expect(page.getByRole('textbox', { name: 'Gross income' })).toHaveValue('160,000');
 });
 
 test('shows errors that only the API can find', async ({ page }) => {
@@ -131,6 +131,53 @@ test('shows errors that only the API can find', async ({ page }) => {
   await page.getByLabel('Dependants').fill('1.5');
   await calculateAgain(page).click();
   await expect(page.getByRole('link', { name: 'Number of dependants must be a whole number' })).toBeVisible();
+});
+
+test('counts expenses typed by the week, and reopens them as typed', { tag: '@smoke' }, async ({ page }) => {
+  await loadCouple(page);
+  const expenses = page.getByRole('textbox', { name: 'Living expenses' });
+  const period = page.getByLabel('Living expenses: how often');
+  await expenses.fill('1600');
+  await period.selectOption('a week');
+  await expect(page.getByText('Counted as 52 weeks a year')).toBeVisible();
+  await calculateAgain(page).click();
+  // 1,600 × 52 ÷ 12. It is above every lender's minimum, so every lender uses it.
+  await expect(page.getByText('Counted as $6,933.33 a month')).toBeVisible();
+  await page.getByRole('button', { name: 'Show working for Lender B' }).click();
+  await expect(page.getByRole('region', { name: /How Lender B/ })).toContainText('$6,933.33');
+  await expect(page.locator('article')).toContainText('$6,933.33 a month ($1,600 a week)');
+
+  await page.getByLabel('Scenario name').fill('Weekly budget');
+  await save(page).click();
+  await expect(page.getByText(/^Saved \d/)).toBeVisible();
+  await page.reload();
+  await page.getByRole('button', { name: 'Saved scenarios' }).click();
+  await page.getByRole('button', { name: /Weekly budget/ }).click();
+  await expect(expenses).toHaveValue('1,600');
+  await expect(period).toHaveValue('week');
+});
+
+test('keeps the work on screen during a visit to the lender rules', async ({ page }) => {
+  await loadCouple(page);
+  await page.getByLabel('Dependants').fill('3');
+  await page.getByRole('link', { name: 'Lender rules', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Lender rules' })).toBeVisible();
+  await page.getByRole('link', { name: 'Calculator' }).click();
+  await expect(page.getByLabel('Dependants')).toHaveValue('3');
+  await expect(page.getByRole('heading', { name: /\$935,000/ })).toBeVisible();
+});
+
+test('asks for a new calculation when the lender rules changed during the visit', async ({ page }) => {
+  await loadCouple(page);
+  await page.getByRole('link', { name: 'Lender rules', exact: true }).click();
+  await expect(page.getByText('5.89%')).toBeVisible();
+  await page.route('**/api/lenders', async (route) => {
+    const rules = (await (await route.fetch()).json()) as object;
+    return route.fulfill({ json: { ...rules, rulesVersion: 'edited-meanwhile' } });
+  });
+  await page.getByRole('link', { name: 'Calculator' }).click();
+  await expect(page.getByText('Lender rules have changed since this was calculated.')).toBeVisible();
+  await expect(save(page)).toBeDisabled();
 });
 
 test('explains a household with little or no capacity', async ({ page }) => {
@@ -143,7 +190,7 @@ test('explains a household with little or no capacity', async ({ page }) => {
   );
   await expect(page.getByRole('region', { name: /How Lender A/ })).toContainText('−$150');
 
-  await page.getByLabel('Net income').fill('0');
+  await page.getByRole('textbox', { name: 'Net income' }).fill('0');
   await calculateAgain(page).click();
   await expect(page.getByText('No lender can offer a loan with these details.')).toBeVisible();
   await expect(page.getByText(/highest$/i)).toHaveCount(0);
@@ -152,10 +199,10 @@ test('explains a household with little or no capacity', async ({ page }) => {
 test('keeps the form when the calculator is unreachable', async ({ page }) => {
   await loadCouple(page);
   await page.route('**/api/calculations', (route) => route.abort());
-  await page.getByLabel('Net income').fill('9000');
+  await page.getByRole('textbox', { name: 'Net income' }).fill('9000');
   await calculateAgain(page).click();
   await expect(page.getByText('The calculator can’t be reached.')).toBeVisible();
-  await expect(page.getByLabel('Net income')).toHaveValue('9,000');
+  await expect(page.getByRole('textbox', { name: 'Net income' })).toHaveValue('9,000');
   await page.unroute('**/api/calculations');
   await calculateAgain(page).click();
   await expect(page.getByText('You changed the details below.')).toBeHidden();
@@ -195,7 +242,7 @@ for (const width of [360, 1280]) {
 
     await loadCouple(page);
     await page.getByRole('button', { name: 'Show working for Lender A' }).click();
-    await page.getByLabel('Net income').fill('9000');
+    await page.getByRole('textbox', { name: 'Net income' }).fill('9000');
     expect(await problems(page)).toEqual([]);
 
     await page.getByRole('button', { name: 'Saved scenarios' }).click();

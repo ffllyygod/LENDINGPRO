@@ -105,7 +105,7 @@ test('keeps the question and the calculator when the assistant is down', async (
 
 test('waits for a new calculation after the details change', async ({ page }) => {
   await loadCouple(page);
-  await page.getByLabel('Net income').fill('9000');
+  await page.getByRole('textbox', { name: 'Net income' }).fill('9000');
   await expect(panel(page).getByText('Calculate again to ask about the new details.')).toBeVisible();
   await page.getByLabel('Your question').fill('Why?');
   await expect(panel(page).getByRole('button', { name: 'Ask', exact: true })).toBeDisabled();

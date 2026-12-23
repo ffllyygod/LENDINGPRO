@@ -50,6 +50,13 @@ describe('saving and reopening', () => {
     expect(await open(user, saved.id)).toEqual(saved);
   });
 
+  it('reopens an amount with the pay period it was typed in', async () => {
+    const user = browser();
+    const enteredAs = { livingMonthly: { amount: '1000', per: 'week' } };
+    const { id } = await save(user, { inputs: { ...CASE_2, enteredAs } });
+    expect((await open(user, id)).calculation.inputs).toMatchObject({ livingMonthly: '4333.33', enteredAs });
+  });
+
   it('lists the most recently updated scenario first', async () => {
     const user = browser();
     const first = await save(user, { name: 'First' });

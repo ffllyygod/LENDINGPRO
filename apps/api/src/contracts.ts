@@ -6,6 +6,16 @@
  */
 export type ApplicantType = 'single' | 'couple';
 
+export type PayPeriod = 'week' | 'fortnight' | 'month' | 'year';
+/** Amounts that people may know by the week, fortnight, month or year. */
+export type PeriodField =
+  'netMonthly' | 'grossAnnual' | 'rentMonthly' | 'livingMonthly' | 'repaymentsMonthly';
+
+export interface EnteredAmount {
+  amount: string;
+  per: PayPeriod;
+}
+
 export interface ScenarioInputs {
   applicantType: ApplicantType;
   dependants: number;
@@ -17,7 +27,14 @@ export interface ScenarioInputs {
   loanBalances: string;
   cardLimits: string;
   termYears: number;
+  /**
+   * Amounts typed in another pay period, kept so the form can show them again.
+   * The API works out the matching field above from these, so they always agree.
+   */
+  enteredAs?: Partial<Record<PeriodField, EnteredAmount>>;
 }
+
+export type InputField = Exclude<keyof ScenarioInputs, 'enteredAs'>;
 
 export interface LenderRule {
   key: string;
@@ -144,7 +161,7 @@ export interface AskRequest {
 export type AnswerKind = 'explain' | 'what_if' | 'constraints' | 'clarify' | 'decline';
 
 export interface InputChange {
-  field: keyof ScenarioInputs;
+  field: InputField;
   from: string;
   to: string;
 }

@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { EMPTY_DRAFT, SAMPLES, groupThousands, quickErrors, sameDraft, toRequest } from './draft';
+import {
+  type Draft,
+  EMPTY_DRAFT,
+  FIELD_LABELS,
+  SAMPLES,
+  groupThousands,
+  quickErrors,
+  sameDraft,
+  toDraft,
+  toRequest,
+} from './draft';
 import { formatCents, formatList, formatMoney, formatPercent } from './format';
 
 const couple = SAMPLES[0]!.draft;
@@ -36,9 +46,45 @@ describe('draft', () => {
     expect(sameDraft(couple, { ...couple, netMonthly: '12801' })).toBe(false);
   });
 
+  describe('another pay period', () => {
+    const weekly: Draft = {
+      ...couple,
+      livingMonthly: '1,000',
+      per: { ...couple.per, livingMonthly: 'week' },
+    };
+
+    it('is sent as typed, and never converted here', () => {
+      const request = toRequest(weekly);
+      expect(request).toMatchObject({ enteredAs: { livingMonthly: { amount: '1000', per: 'week' } } });
+      expect(request).not.toHaveProperty('livingMonthly');
+      expect(toRequest(couple)).not.toHaveProperty('enteredAs');
+    });
+
+    it('counts as a change, even when the number stays the same', () => {
+      expect(sameDraft(weekly, { ...weekly, per: couple.per })).toBe(false);
+    });
+
+    it('comes back from the API as it was typed', () => {
+      const inputs = {
+        applicantType: 'couple' as const,
+        dependants: 2,
+        netMonthly: '12800',
+        grossAnnual: '160000',
+        rentMonthly: '2400',
+        livingMonthly: '4333.33',
+        repaymentsMonthly: '650',
+        loanBalances: '25000',
+        cardLimits: '15000',
+        termYears: 30,
+        enteredAs: { livingMonthly: { amount: '1000', per: 'week' as const } },
+      };
+      expect(toDraft(inputs)).toEqual(weekly);
+    });
+  });
+
   it('points at every empty field except the default term', () => {
     expect(quickErrors(EMPTY_DRAFT).map((error) => error.path)).toEqual(
-      Object.keys(EMPTY_DRAFT).filter((name) => name !== 'termYears'),
+      Object.keys(FIELD_LABELS).filter((name) => name !== 'termYears'),
     );
   });
 

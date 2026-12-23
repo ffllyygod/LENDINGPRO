@@ -1,7 +1,6 @@
 'use client';
 
 import type { FieldError, LenderRule, LenderRules } from '@api/contracts';
-import Link from 'next/link';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { ApiFailure, api } from '@/lib/api';
 import {
@@ -14,6 +13,7 @@ import {
   toLenderRequest,
 } from '@/lib/lender-draft';
 import { FieldHelp, NumberField } from './number-field';
+import { SiteHeader } from './site-header';
 
 export function LenderAdmin() {
   const [rules, setRules] = useState<LenderRules | null>(null);
@@ -101,34 +101,62 @@ export function LenderAdmin() {
   );
 
   return (
-    <div className="mx-auto max-w-[70rem] px-4 pb-16 sm:px-8">
-      <header className="flex min-h-18 items-center justify-between gap-3">
-        <span className="text-lg font-bold tracking-tight">LendingPro</span>
-        <Link href="/" className="btn btn-quiet -mr-3 px-3">
-          Calculator
-        </Link>
-      </header>
-      <main>
-        <h1 className="mt-8 text-4xl font-bold tracking-tight">Lender rules</h1>
+    <>
+      <SiteHeader current="/lenders" />
+      <main className="mx-auto max-w-[70rem] px-4 pb-16 sm:px-8">
+        <h1 className="mt-10 text-4xl font-bold tracking-tight">Lender rules</h1>
         <p className="mt-3 max-w-prose text-lg text-muted">
           Every amount in the calculator comes from these made-up rules. A change applies to new calculations.
           Saved scenarios keep the rules they were saved with.
         </p>
 
         <p ref={statusRef} role="status" tabIndex={-1} className="outline-none">
-          {message && <span className="mt-6 block bg-wash px-5 py-4 font-semibold">{message}</span>}
+          {message && (
+            <span className="mt-6 block border-l-4 border-brand bg-white px-5 py-4 font-semibold">
+              {message}
+            </span>
+          )}
         </p>
         {!rules && !problem && <p className="mt-8 text-muted">Loading the rules…</p>}
 
+        {!editing && <Problem text={problem} />}
+        {rules && !editing && (
+          <div className="mt-8">
+            {!rules.canEdit && <p className="text-muted">Editing is switched off on this server.</p>}
+            {rules.canEdit && !unlocked && (
+              <Unlock
+                busy={busy}
+                onUnlock={(entered) =>
+                  void change(async () => {
+                    const latest = await api.unlockLenders(entered);
+                    setPassword(entered);
+                    return latest;
+                  }, 'Editing is unlocked until you leave this page.')
+                }
+              />
+            )}
+            {unlocked && (
+              <button
+                type="button"
+                disabled={busy}
+                className="btn btn-primary"
+                onClick={() => startEditing({ original: null, draft: EMPTY_LENDER })}
+              >
+                Add a lender
+              </button>
+            )}
+          </div>
+        )}
+
         {rules && (
-          <ul className="mt-8 grid grid-cols-1 gap-x-10 gap-y-10 sm:grid-cols-2 lg:grid-cols-3">
+          <ul className="mt-8 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {rules.rules.map((rule) =>
               editing?.original?.key === rule.key ? (
                 <li key={rule.key} className="col-span-full">
                   {form}
                 </li>
               ) : (
-                <li key={rule.key} className="border-t-2 border-cobalt pt-4">
+                <li key={rule.key} className="card p-5">
                   <h2 className="text-xl font-bold break-words">{rule.name}</h2>
                   <dl className="mt-2 divide-y divide-line">
                     {LENDER_FIELDS.map(({ name, label, show }) => (
@@ -164,37 +192,8 @@ export function LenderAdmin() {
             {editing?.original === null && <li className="col-span-full">{form}</li>}
           </ul>
         )}
-
-        {!editing && <Problem text={problem} />}
-        {rules && !editing && (
-          <div className="mt-12 border-t border-line pt-6">
-            {!rules.canEdit && <p className="text-muted">Editing is switched off on this server.</p>}
-            {rules.canEdit && !unlocked && (
-              <Unlock
-                busy={busy}
-                onUnlock={(entered) =>
-                  void change(async () => {
-                    const latest = await api.unlockLenders(entered);
-                    setPassword(entered);
-                    return latest;
-                  }, 'Editing is unlocked until you leave this page.')
-                }
-              />
-            )}
-            {unlocked && (
-              <button
-                type="button"
-                disabled={busy}
-                className="btn btn-primary"
-                onClick={() => startEditing({ original: null, draft: EMPTY_LENDER })}
-              >
-                Add a lender
-              </button>
-            )}
-          </div>
-        )}
       </main>
-    </div>
+    </>
   );
 }
 
@@ -221,6 +220,9 @@ function Unlock({ busy, onUnlock }: { busy: boolean; onUnlock: (password: string
       }}
       className="flex flex-wrap items-end gap-3"
     >
+      <p id="admin-password-help" className="basis-full">
+        Enter the admin password to change, add or remove a lender.
+      </p>
       <div className="min-w-0 basis-full sm:basis-72">
         <label htmlFor="admin-password" className="block font-semibold">
           Admin password
@@ -231,6 +233,7 @@ function Unlock({ busy, onUnlock }: { busy: boolean; onUnlock: (password: string
           autoComplete="current-password"
           value={entered}
           onChange={(event) => setEntered(event.target.value)}
+          aria-describedby="admin-password-help"
           className="mt-2 min-h-11 w-full rounded-md border border-field bg-white px-3"
         />
       </div>
@@ -258,7 +261,7 @@ function LenderForm({ editing, errors, problem, busy, onChange, onSubmit, onCanc
   useEffect(() => nameRef.current?.focus(), []);
   const title = original ? `Edit ${original.name}` : 'New lender';
   return (
-    <form onSubmit={onSubmit} noValidate aria-label={title} className="rounded-lg bg-wash p-5 sm:p-8">
+    <form onSubmit={onSubmit} noValidate aria-label={title} className="card p-5 sm:p-8">
       <h2 className="text-xl font-bold break-words">{title}</h2>
       <div className="mt-5 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
         <div className="col-span-full max-w-md">

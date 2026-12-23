@@ -1,5 +1,5 @@
-import type { CalculationResponse, LenderResult, ScenarioInputs } from '@api/contracts';
-import { FIELD_GROUPS, FIELD_LABELS } from '@/lib/draft';
+import type { CalculationResponse, InputField, LenderResult, ScenarioInputs } from '@api/contracts';
+import { FIELD_GROUPS, FIELD_LABELS, hasPeriod, periodLabel } from '@/lib/draft';
 import { explainLeaders, explainResult, limitName } from '@/lib/explain';
 import { formatCents, formatMoney, formatPercent, formatYears } from '@/lib/format';
 
@@ -30,10 +30,12 @@ const BREAKDOWN: typeof SUMMARY = [
 
 const PER_TABLE = 4;
 
-const showInput = (inputs: ScenarioInputs, name: keyof ScenarioInputs, unit: string, money: boolean) => {
+const showInput = (inputs: ScenarioInputs, name: InputField, unit: string, money: boolean) => {
   if (name === 'termYears') return formatYears(inputs.termYears);
   if (name === 'dependants') return String(inputs.dependants);
-  return `${money ? formatMoney(String(inputs[name])) : String(inputs[name])} ${unit}`;
+  const counted = `${money ? formatMoney(String(inputs[name])) : String(inputs[name])} ${unit}`;
+  const entered = hasPeriod(name) ? inputs.enteredAs?.[name] : undefined;
+  return entered ? `${counted} (${formatMoney(entered.amount)} ${periodLabel(entered.per)})` : counted;
 };
 
 /** One page for up to four lenders. It replaces the app when printing or saving as a PDF. */

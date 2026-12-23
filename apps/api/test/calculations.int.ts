@@ -45,6 +45,34 @@ describe('POST /api/calculations', () => {
     }
   });
 
+  it('gives the reference results for case 2 typed in other pay periods', async () => {
+    // The same household: 153,600 a year is 12,800 a month, 150 a week is 650 a month, and so on.
+    const { results, inputs } = await calculate({
+      ...CASE_2,
+      netMonthly: undefined,
+      rentMonthly: undefined,
+      livingMonthly: undefined,
+      repaymentsMonthly: '1', // ignored, because the typed amount decides
+      enteredAs: {
+        netMonthly: { amount: '153600', per: 'year' },
+        rentMonthly: { amount: '28800', per: 'year' },
+        livingMonthly: { amount: '54000', per: 'year' },
+        repaymentsMonthly: { amount: '150', per: 'week' },
+      },
+    });
+    expect(results.map(({ maximum, monthlyRepayment }) => [maximum, monthlyRepayment])).toEqual([
+      ['935000.00', '5660.01'],
+      ['926000.00', '5486.52'],
+      ['935000.00', '5781.30'],
+    ]);
+    expect(inputs).toMatchObject({
+      ...CASE_2,
+      enteredAs: { repaymentsMonthly: { amount: '150', per: 'week' } },
+    });
+    // Sending the result back, as saving and asking do, changes nothing.
+    expect((await calculate(inputs)).inputs).toEqual(inputs);
+  });
+
   it('includes a fourth lender as soon as its row exists', async () => {
     const before = await calculate(CASE_2);
     // Raw SQL on purpose: this is what "no code change" means.
