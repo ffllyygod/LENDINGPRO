@@ -6,7 +6,7 @@
 
 | Asked for | Built |
 |---|---|
-| "What must they earn to borrow $1 million?" | Works for net and gross income, rent, living expenses and card limits |
+| "What must they earn to borrow $1 million?" | Works for net and gross income, rent, living expenses and card limits. The chat suggests three of these questions |
 | Rule history with undo | Every change to a lender is listed. An admin can undo one |
 | Compare two saved scenarios | Amounts, differences and the details that differ, side by side |
 | The chat had no memory | A follow-up continues from the last question |
@@ -40,12 +40,16 @@ A separate review of the finished code, the tests on GitHub and a new run of the
 | "Database unavailable" when two admins saved together | The new second read of the rules hid the real cause. It showed up in one test run on GitHub, and not in the local runs |
 | A removed lender could not come back after another was added | The new lender took its key |
 | "They stopped paying $2,000 rent" lowered rental income | The model chose the wrong detail, and nothing checked who pays the rent |
+| "What does DTI mean?" was answered about interest rates | The model chose the wrong topic. The server now reads the term from the question |
+| A keyboard user could not scroll the longer list of suggestions while the results were out of date | All its buttons are disabled then, so nothing in it could take focus. The accessibility test found it |
 
 **Changed expectation** — One review question, a divorce together with a new card limit, may now be calculated or asked about. Before, only calculating was accepted. Both are safe, but this makes that set slightly easier.
 
-**Proof** — 364 API unit, 124 integration, 58 web unit and 45 browser tests. Real model on NVIDIA: 10/10 main, 26/26 held-out, 24/24 review, 17/18 broker and 14/14 lender descriptions. The miss asks a needless question and shows no wrong amount. Some browser tests timed out while the computer was out of memory. With two browsers at a time 43 passed in one run, and the other two passed three repeats. Working backwards agrees with a separate Python calculator for case 2.
+**Proof** — 383 API unit, 129 integration, 57 web unit and 45 browser tests. Last complete runs with a real model on NVIDIA, prompt `ask-6`: 10/10 main, 26/26 held-out, 23/24 review, 18/21 broker and 14/14 lender descriptions. Two broker misses were refusals by the free services. One asks a needless question. The review miss, about DTI, is now fixed in code. Some browser tests timed out while the computer was out of memory. With two browsers at a time 43 passed in one run, and the other two passed three repeats. Working backwards agrees with a separate Python calculator for case 2.
 
-**Not checked** — Safari, Firefox, a real phone, a screen reader, and the new prompt on OpenRouter.
+**Not checked** — The broker and review sets in full after the last small changes. Two new questions have no score, though one of them, about rent, was answered in the app. Safari, Firefox, a real phone, a screen reader, and the new prompt on OpenRouter.
+
+**A limit reached by testing** — Many runs in one day used up the free allowance. OpenRouter refused for the rest of the day and NVIDIA for about a minute at a time. The assistant said it was unavailable, as designed. Slower runs after a rest were refused too, after three and seven correct answers, so testing stopped there.
 
 ## What this taught
 
@@ -57,8 +61,8 @@ Checks that list known phrases never end. Each new wording needs another rule, a
 
 **Question** — Why did 364 tests miss these? Each test asked one question, or one follow-up with the right answer. Nobody had tested a third question, a change of mind, or half an answer.
 
-**For the next AI** — After any prompt change, run all four question sets, not only the one being fixed. Look at new screens at 360px before calling them done. Entries 001 to 015 were reworded on this date to remove coaching. The facts and AI-use lines in them are unchanged.
+**For the next AI** — After any prompt change, run all four question sets, not only the one being fixed. Look at new screens at 360px before calling them done. Do not repeat full runs without a reason, because the free allowance may be shared with the live site. Entries 001 to 015 were reworded on this date to remove coaching. The facts and AI-use lines in them are unchanged.
 
 **AI use** — Claude Code wrote the code, tests, documents and this entry. The owner chose the features. The owner's review of the code is pending.
 
-**Next** — Merge the pull request for describing a lender, then this one, then check the live site.
+**Next** — Merge this pull request, then check the live site.

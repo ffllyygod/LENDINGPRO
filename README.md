@@ -11,7 +11,7 @@ The API runs on a free plan that sleeps after 15 idle minutes, so the first calc
 **Try this first**
 1. Choose **Couple with two children**, which is reference case 2 from the brief. Open **Show working** for Lender B.
 2. Ask "How much would the limit change if the credit card limit dropped to $5,000?", then "And if rent rose by $500 a month as well?"
-3. Ask "What must they earn to borrow $1 million?"
+3. Work backwards. Ask "What must they earn to borrow $1 million?", "How much rent would get them $1 million with Lender B?" or "How low must card limits be to borrow $950,000?"
 4. Save the scenario, change something, save it as new, then open **Saved scenarios** and choose **Compare two**.
 5. Open **Lender rules**. With the admin password you can describe a lender in your own words, save it, and undo it.
 
@@ -69,7 +69,7 @@ More detail: [assistant](docs/assistant.md), [AI providers and failover](docs/pr
 |---|---|---|
 | The AI never writes the answer | The model cannot state a wrong amount | Answers follow templates and sound less free |
 | A number the assistant cannot place becomes a question | A wrong amount is worse than one more question | Some clear questions get a needless one back |
-| A follow-up remembers one question, not the whole chat | Short to check, and the client's figures stay out of the prompt | "Go back to the first idea" does not work |
+| A follow-up continues from the last answer only | Short to check, and the client's figures stay out of the prompt | "Go back to the first idea" does not work |
 | Decimal arithmetic, rounded only at the end. Money travels as text | Exact at the $1,000 and one-cent boundaries | Slower than plain numbers, which does not matter here |
 | A saved scenario keeps its rules and results, and old rules cannot be saved | A broker can reopen exactly what the client was shown | Rules are stored more than once |
 | No accounts. A random cookie owns the saved scenarios | Accounts are outside the brief | Clearing cookies loses access to saved work |
@@ -82,17 +82,23 @@ GitHub Actions runs every check on each pull request. A merge to `main` updates 
 
 ## Assistant evaluation
 
-Real models, 23 December 2026, prompt `ask-5`, on NVIDIA. The score checks the values and the type of answer.
+Real models, 23 December 2026, prompt `ask-6`, on NVIDIA. The score checks the values and the type of answer.
 
 | Questions | Result |
 |---|---|
 | 10 main questions | 10/10 |
 | 26 held-out questions, written before the prompt was tuned | 26/26. The first run scored 25/26 |
-| 24 questions the assistant once got wrong | 24/24 |
-| 18 broker questions: follow-ups, working backwards and everyday wording | 17/18 |
+| 24 questions the assistant once got wrong | 23/24 |
+| 23 broker questions: follow-ups, working backwards and everyday wording | 18 of the first 21. Two were added later and are not scored yet |
 | 14 descriptions of a lender | 14/14 |
 
-Only the first 25/26 is a fair result for unseen questions, because later changes were informed by these sets. The miss in the broker set is "Do not change my card limit to $5,000. Why is Lender B lower?", which gets a needless question back instead of an answer. Results by question are in [`docs`](docs) as `eval-results-*.json`.
+Only the first 25/26 is a fair result for unseen questions, because later changes were informed by these sets. The misses:
+
+- **Two broker questions** got no answer, because the free AI services were refusing requests. Both passed in another run.
+- **"Do not change my card limit to $5,000. Why is Lender B lower?"** gets a needless question back instead of an answer.
+- **"What does DTI mean?"** was answered about interest rates. The code now prevents this, with a unit test. The set has not been run in full since, because the day's free allowance ran out.
+
+Results by question are in [`docs`](docs) as `eval-results-*.json`. The broker and review files are from the last run with prompt `ask-5`.
 
 ## Assumptions where the brief was unclear
 

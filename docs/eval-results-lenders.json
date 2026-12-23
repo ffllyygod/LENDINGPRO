@@ -8,98 +8,98 @@
       "passed": true,
       "problems": [],
       "model": "NVIDIA private/nvidia/nemotron-3.5-super-120b-a12b",
-      "ms": 4714
+      "ms": 12657
     },
     {
       "id": "L02",
       "passed": true,
       "problems": [],
       "model": "NVIDIA private/nvidia/nemotron-3.5-super-120b-a12b",
-      "ms": 3561
+      "ms": 1484
     },
     {
       "id": "L03",
       "passed": true,
       "problems": [],
       "model": "NVIDIA private/nvidia/nemotron-3.5-super-120b-a12b",
-      "ms": 1800
+      "ms": 2530
     },
     {
       "id": "L04",
       "passed": true,
       "problems": [],
       "model": "NVIDIA private/nvidia/nemotron-3.5-super-120b-a12b",
-      "ms": 2039
+      "ms": 4237
     },
     {
       "id": "L05",
       "passed": true,
       "problems": [],
       "model": "NVIDIA private/nvidia/nemotron-3.5-super-120b-a12b",
-      "ms": 1888
+      "ms": 2129
     },
     {
       "id": "L06",
       "passed": true,
       "problems": [],
       "model": null,
-      "ms": 1202
+      "ms": 1163
     },
     {
       "id": "L07",
       "passed": true,
       "problems": [],
       "model": "NVIDIA private/nvidia/nemotron-3.5-super-120b-a12b",
-      "ms": 1499
+      "ms": 2075
     },
     {
       "id": "L08",
       "passed": true,
       "problems": [],
       "model": "NVIDIA private/nvidia/nemotron-3.5-super-120b-a12b",
-      "ms": 2678
+      "ms": 1892
     },
     {
       "id": "L09",
       "passed": true,
       "problems": [],
       "model": "NVIDIA private/nvidia/nemotron-3.5-super-120b-a12b",
-      "ms": 3296
+      "ms": 3697
     },
     {
       "id": "L10",
       "passed": true,
       "problems": [],
       "model": "NVIDIA private/nvidia/nemotron-3.5-super-120b-a12b",
-      "ms": 4487
+      "ms": 1976
     },
     {
       "id": "L11",
       "passed": true,
       "problems": [],
       "model": "NVIDIA private/nvidia/nemotron-3.5-super-120b-a12b",
-      "ms": 2022
+      "ms": 2178
     },
     {
       "id": "L12",
       "passed": true,
       "problems": [],
       "model": null,
-      "ms": 4312
+      "ms": 1000
     },
     {
       "id": "L13",
       "passed": true,
       "problems": [],
       "model": null,
-      "ms": 1040
+      "ms": 1671
     },
     {
       "id": "L14",
       "passed": true,
       "problems": [],
       "model": "NVIDIA private/nvidia/nemotron-3.5-super-120b-a12b",
-      "ms": 8513
+      "ms": 3042
     }
   ]
 }
