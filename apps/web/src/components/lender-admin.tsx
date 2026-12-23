@@ -6,15 +6,14 @@ import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { ApiFailure, api } from '@/lib/api';
 import {
   EMPTY_LENDER,
+  type Editing,
   LENDER_FIELDS,
   type LenderDraft,
+  afterConflict,
   toLenderDraft,
   toLenderRequest,
 } from '@/lib/lender-draft';
 import { FieldHelp, NumberField } from './number-field';
-
-/** The form is open for one lender's key, for a new lender, or not at all. */
-type Editing = { key: string | null; draft: LenderDraft };
 
 export function LenderAdmin() {
   const [rules, setRules] = useState<LenderRules | null>(null);
@@ -50,9 +49,14 @@ export function LenderAdmin() {
       } else {
         setProblem(failure?.message ?? 'Something went wrong. Try again.');
       }
-      // Show what the other admin saved. What was typed here stays in the form.
       if (failure?.code === 'rules_changed' || failure?.code === 'not_found') {
-        await api.lenderRules().then(setRules, () => undefined);
+        const latest = await api.lenderRules().catch(() => null);
+        if (!latest) return;
+        setRules(latest);
+        if (!editing) return;
+        const next = afterConflict(editing, latest.rules);
+        setEditing(next.editing);
+        if (next.message) setProblem(next.message);
       }
     } finally {
       setBusy(false);
@@ -62,10 +66,10 @@ export function LenderAdmin() {
   function save(event: FormEvent) {
     event.preventDefault();
     if (!editing || !rules || password === null) return;
-    const { key, draft } = editing;
+    const { original, draft } = editing;
     const body = toLenderRequest(draft, rules.rulesVersion);
     void change(
-      () => (key === null ? api.addLender(body, password) : api.updateLender(key, body, password)),
+      () => (original ? api.updateLender(original.key, body, password) : api.addLender(body, password)),
       `${draft.name.trim()} is saved. New calculations use these rules.`,
     );
   }
@@ -85,9 +89,10 @@ export function LenderAdmin() {
   const unlocked = password !== null;
   const form = editing && (
     <LenderForm
-      key={editing.key ?? 'new'}
+      key={editing.original?.key ?? 'new'}
       editing={editing}
       errors={errors}
+      problem={problem}
       busy={busy}
       onChange={(draft) => setEditing({ ...editing, draft })}
       onSubmit={save}
@@ -110,11 +115,6 @@ export function LenderAdmin() {
           Saved scenarios keep the rules they were saved with.
         </p>
 
-        <div role="alert">
-          {problem && (
-            <p className="mt-6 border-l-4 border-danger bg-danger/5 px-5 py-4 font-semibold">{problem}</p>
-          )}
-        </div>
         <p ref={statusRef} role="status" tabIndex={-1} className="outline-none">
           {message && <span className="mt-6 block bg-wash px-5 py-4 font-semibold">{message}</span>}
         </p>
@@ -123,7 +123,7 @@ export function LenderAdmin() {
         {rules && (
           <ul className="mt-8 grid grid-cols-1 gap-x-10 gap-y-10 sm:grid-cols-2 lg:grid-cols-3">
             {rules.rules.map((rule) =>
-              editing?.key === rule.key ? (
+              editing?.original?.key === rule.key ? (
                 <li key={rule.key} className="col-span-full">
                   {form}
                 </li>
@@ -144,7 +144,7 @@ export function LenderAdmin() {
                         type="button"
                         disabled={busy}
                         className="btn btn-quiet px-3"
-                        onClick={() => startEditing({ key: rule.key, draft: toLenderDraft(rule) })}
+                        onClick={() => startEditing({ original: rule, draft: toLenderDraft(rule) })}
                       >
                         Edit<span className="sr-only"> {rule.name}</span>
                       </button>
@@ -161,10 +161,11 @@ export function LenderAdmin() {
                 </li>
               ),
             )}
-            {editing?.key === null && <li className="col-span-full">{form}</li>}
+            {editing?.original === null && <li className="col-span-full">{form}</li>}
           </ul>
         )}
 
+        {!editing && <Problem text={problem} />}
         {rules && !editing && (
           <div className="mt-12 border-t border-line pt-6">
             {!rules.canEdit && <p className="text-muted">Editing is switched off on this server.</p>}
@@ -185,7 +186,7 @@ export function LenderAdmin() {
                 type="button"
                 disabled={busy}
                 className="btn btn-primary"
-                onClick={() => startEditing({ key: null, draft: EMPTY_LENDER })}
+                onClick={() => startEditing({ original: null, draft: EMPTY_LENDER })}
               >
                 Add a lender
               </button>
@@ -193,6 +194,19 @@ export function LenderAdmin() {
           </div>
         )}
       </main>
+    </div>
+  );
+}
+
+/** Shown beside the control that failed, and scrolled into view on small screens. */
+function Problem({ text }: { text: string | null }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (text) ref.current?.scrollIntoView({ block: 'nearest' });
+  }, [text]);
+  return (
+    <div ref={ref} role="alert">
+      {text && <p className="mt-6 border-l-4 border-danger bg-danger/5 px-5 py-4 font-semibold">{text}</p>}
     </div>
   );
 }
@@ -230,17 +244,19 @@ function Unlock({ busy, onUnlock }: { busy: boolean; onUnlock: (password: string
 interface FormProps {
   editing: Editing;
   errors: FieldError[];
+  problem: string | null;
   busy: boolean;
   onChange: (draft: LenderDraft) => void;
   onSubmit: (event: FormEvent) => void;
   onCancel: () => void;
 }
 
-function LenderForm({ editing: { key, draft }, errors, busy, onChange, onSubmit, onCancel }: FormProps) {
+function LenderForm({ editing, errors, problem, busy, onChange, onSubmit, onCancel }: FormProps) {
+  const { original, draft } = editing;
   const errorFor = (name: string) => errors.find((error) => error.path === name)?.message;
   const nameRef = useRef<HTMLInputElement>(null);
   useEffect(() => nameRef.current?.focus(), []);
-  const [title] = useState(key === null ? 'New lender' : `Edit ${draft.name}`);
+  const title = original ? `Edit ${original.name}` : 'New lender';
   return (
     <form onSubmit={onSubmit} noValidate aria-label={title} className="rounded-lg bg-wash p-5 sm:p-8">
       <h2 className="text-xl font-bold break-words">{title}</h2>
@@ -272,6 +288,7 @@ function LenderForm({ editing: { key, draft }, errors, busy, onChange, onSubmit,
           />
         ))}
       </div>
+      <Problem text={problem} />
       <div className="mt-8 flex gap-3">
         <button type="submit" disabled={busy} className="btn btn-primary px-6">
           {busy ? 'Saving…' : 'Save lender'}

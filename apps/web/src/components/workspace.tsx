@@ -201,7 +201,7 @@ export function Workspace() {
 
   return (
     <>
-      {calculation && <ClientReport title={title} calculation={calculation} />}
+      {calculation && <ClientReport title={title} calculation={calculation} outdated={outdated} />}
       <div
         className={`mx-auto max-w-[70rem] px-4 sm:px-8 ${calculation ? 'xl:max-w-[92rem] print:hidden' : ''}`}
       >
