@@ -10,7 +10,7 @@ export function Working({ result, inputs }: { result: LenderResult; inputs: Scen
     <section
       id={`working-${result.lenderKey}`}
       aria-label={`How ${result.lenderName} gets to ${formatMoney(result.maximum)}`}
-      className="border-t-2 border-cobalt pt-4"
+      className="border-t-2 border-brand pt-4"
     >
       <h3 className="font-semibold">{result.lenderName}</h3>
       <p className="mt-1 text-sm text-muted @3xl:min-h-15">{explainResult(result, inputs)}</p>
@@ -75,7 +75,7 @@ export function Working({ result, inputs }: { result: LenderResult; inputs: Scen
 
 const Part = ({ title, children }: { title: string; children: ReactNode }) => (
   <>
-    <h4 className="mt-4 text-sm font-semibold text-cobalt">{title}</h4>
+    <h4 className="mt-4 text-sm font-semibold text-brand">{title}</h4>
     <dl className="text-sm">{children}</dl>
   </>
 );

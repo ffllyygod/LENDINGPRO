@@ -48,7 +48,7 @@ export function Answer({ answer, canUse, busy, canAsk, onUse, onAsk }: Props) {
 
       {lenders.length > 0 && (
         <details className="text-sm text-muted">
-          <summary className="min-h-6 font-semibold hover:text-cobalt">How this was checked</summary>
+          <summary className="min-h-6 font-semibold hover:text-brand">How this was checked</summary>
           <p className="mt-1.5">
             The AI chose the <code className="break-all">{trace.tool}</code> tool. Every amount and sentence
             above came from the calculator, not the AI.
@@ -125,5 +125,5 @@ function Experiments({ experiments }: { experiments: Experiment[] }) {
 /** Direction is shown by the sign and words, not only by weight or colour. */
 function Change({ amount }: { amount: string }) {
   if (Number(amount) === 0) return <span className="text-muted">No change</span>;
-  return <span className="font-semibold text-cobalt">{formatChange(amount)}</span>;
+  return <span className="font-semibold text-brand">{formatChange(amount)}</span>;
 }
