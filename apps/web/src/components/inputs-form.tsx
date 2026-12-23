@@ -79,14 +79,14 @@ export function InputsForm({
       {FIELD_GROUPS.map((group, index) => (
         <fieldset
           key={group.title}
-          className="border-line py-7 not-first-of-type:border-t lg:grid lg:grid-cols-[15rem_1fr] lg:gap-x-10"
+          className="border-line py-7 not-first-of-type:border-t lg:grid lg:grid-cols-[15rem_1fr] lg:gap-x-10 xl:max-2xl:grid-cols-[12rem_1fr] xl:max-2xl:gap-x-8"
         >
           {/* A floated legend can take part in the grid; a plain one cannot. */}
           <legend className="float-left mb-5 w-full lg:mb-0">
             <span className="block text-lg font-semibold">{group.title}</span>
             <span className="mt-1 block text-sm text-muted">{group.note}</span>
           </legend>
-          <div className="clear-both grid grid-cols-1 gap-x-6 gap-y-6 sm:grid-cols-2 lg:clear-none">
+          <div className="clear-both grid grid-cols-1 gap-x-6 gap-y-6 min-[42rem]:grid-cols-2 lg:clear-none">
             {index === 0 && (
               <ApplicantType
                 value={draft.applicantType}
@@ -114,7 +114,7 @@ export function InputsForm({
         </fieldset>
       ))}
 
-      <div className="border-t border-line py-6 lg:pl-[17.5rem]">
+      <div className="border-t border-line py-6 lg:pl-[17.5rem] xl:max-2xl:pl-[14rem]">
         <button type="submit" disabled={busy} className="btn btn-primary w-full px-8 text-lg sm:w-auto">
           {busy ? 'Calculating\u2026' : submitLabel}
         </button>

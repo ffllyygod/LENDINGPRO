@@ -50,7 +50,7 @@ export function NumberField({ field, value, error, onChange, period, tone }: Num
               aria-label={`${field.label}: how often`}
               value={period.value}
               onChange={(event) => period.onChange(event.target.value as PayPeriod)}
-              className="appearance-none rounded-r-md bg-wash py-2 pr-8 pl-3 hover:text-brand"
+              className="appearance-none rounded-r-md bg-wash py-2 pr-7 pl-2.5 hover:text-brand"
             >
               {PERIODS.map(({ value: per, label }) => (
                 <option key={per} value={per}>
@@ -61,7 +61,7 @@ export function NumberField({ field, value, error, onChange, period, tone }: Num
             <svg
               aria-hidden
               viewBox="0 0 12 8"
-              className="pointer-events-none absolute top-1/2 right-3 h-2 w-3 -translate-y-1/2 fill-none stroke-current stroke-2"
+              className="pointer-events-none absolute top-1/2 right-2 h-2 w-3 -translate-y-1/2 fill-none stroke-current stroke-2"
             >
               <path d="m1 1.5 5 5 5-5" />
             </svg>

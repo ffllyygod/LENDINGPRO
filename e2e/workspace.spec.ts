@@ -218,6 +218,38 @@ test('says so when the server is slow to wake', async ({ page }) => {
   await expect(page.getByText('The calculator is starting up.')).toBeHidden();
 });
 
+// Seen on the live site: while the free host woke up, it answered 502 instead of waiting.
+test('keeps trying by itself while the host answers for a sleeping server', async ({ page }) => {
+  const wakesAt = Date.now() + 5_000;
+  await page.route('**/api/**', (route) =>
+    Date.now() < wakesAt
+      ? route.fulfill({ status: 502, contentType: 'text/html', body: '<h1>502</h1>' })
+      : route.continue(),
+  );
+  await page.goto('/');
+  await page.getByRole('button', { name: COUPLE }).click();
+  await expect(page.getByText('The calculator is starting up.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: /borrow up to \$935,000/ })).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect(page.getByText('The calculator is starting up.')).toBeHidden();
+  await expect(page.getByText(/isn’t answering|can’t be reached/)).toHaveCount(0);
+});
+
+for (const width of [360, 640, 768, 1024, 1280, 1366, 1536]) {
+  test(`shows every amount in full at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await loadCouple(page);
+    await page.getByRole('textbox', { name: 'Gross income' }).fill('1,160,000');
+    const cutOff = await page
+      .getByRole('textbox')
+      .evaluateAll((boxes) =>
+        boxes.filter((box) => box.scrollWidth > box.clientWidth + 1).map((box) => box.id),
+      );
+    expect(cutOff.filter((id) => id !== 'question')).toEqual([]);
+  });
+}
+
 test.describe('on a 360px phone', () => {
   test.use({ viewport: { width: 360, height: 740 } });
 
