@@ -9,6 +9,7 @@ export default defineConfig({
           name: 'integration',
           include: ['test/**/*.int.ts'],
           setupFiles: ['test/setup.ts'],
+          globalSetup: ['test/global-setup.ts'],
           // The files share one database, so they run one at a time.
           fileParallelism: false,
         },

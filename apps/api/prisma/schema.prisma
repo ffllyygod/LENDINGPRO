@@ -1,0 +1,27 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// One lender's policy. Rates and shares are basis points (609 = 6.09%).
+/// Adding a row adds a lender to the calculator, the screen and the assistant.
+model Lender {
+  key              String   @id @db.VarChar(20)
+  name             String   @db.VarChar(80)
+  sortOrder        Int      @default(0)
+  interestRateBp   Int
+  bufferBp         Int
+  rentShareBp      Int
+  cardCommitmentBp Int
+  minExpenseSingle Decimal  @db.Decimal(11, 2)
+  minExpenseCouple Decimal  @db.Decimal(11, 2)
+  minPerDependant  Decimal  @db.Decimal(11, 2)
+  maxDtiMultiple   Decimal  @db.Decimal(5, 2)
+  updatedAt        DateTime @default(now()) @updatedAt
+
+  @@map("lender")
+}
