@@ -117,6 +117,21 @@ describe('POST /api/assistant/questions', () => {
       expect(body.notes.join(' ')).toContain('without the change from your last question');
     });
 
+    // Seen on the live site, with two of the brief's own questions in a row.
+    it('starts again for a complete question that the model calls a follow-up', async () => {
+      const rentChange = {
+        question_type: 'test_change',
+        follows_on: true,
+        changes: [{ field: 'rentMonthly', operation: 'set', value: 2900, quote: 'rent was $2,900 a month' }],
+      };
+      const fresh = await askSecond('What if rent was $2,900 a month?', rentChange);
+      expect(fresh.changes).toEqual([{ field: 'rentMonthly', from: '2400', to: '2900' }]);
+      expect(fresh.notes.join(' ')).toContain('without the change from your last question');
+
+      const added = await askSecond('What if rent was $2,900 a month as well?', rentChange);
+      expect(added.changes.map(({ field }) => field)).toEqual(['rentMonthly', 'cardLimits']);
+    });
+
     it('answers about the screen once the change was put there', async () => {
       respondWith(() => modelCalls(calculate(cardChange)));
       const { next: previous } = (await ask(first).set('X-Forwarded-For', '203.0.113.153'))

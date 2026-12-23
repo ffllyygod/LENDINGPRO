@@ -286,3 +286,9 @@ export const isCompleteQuestion = (question: string) =>
   /^\s*(?:why|what|which|how|who|when|can|could|would|will|is|are|do|does|show|explain|compare|tell)\b.*\s/i.test(
     question,
   );
+
+/** Words that point to the question before: "and", "as well", "by $800 instead", "if it rose". */
+const REFERS_BACK =
+  /^\s*(?:and|but|so)\b|\b(?:also|too|as well|instead|then|another|on top|again|still|further|it|that|this|those|these)\b|\d\S*\s+more\b/i;
+
+export const refersBack = (question: string) => REFERS_BACK.test(question);

@@ -32,6 +32,7 @@ import {
   hideLenderNames,
   isCompleteQuestion,
   numberMentions,
+  refersBack,
   termIn,
 } from './question.ts';
 import { MAX_QUESTION_LENGTH } from './assistant.schema.ts';
@@ -187,10 +188,13 @@ export class AssistantService {
       screen: request.inputs,
       shown,
     });
-    if (!resolved.ok && previous && !previous.answered && isCompleteQuestion(question)) {
-      // The model may take a new question for a reply. If it stands by itself, the old one can go.
+    if (previous && isCompleteQuestion(question)) {
+      // The model may take a new question for a follow-up. If it stands by itself, the old one can go.
       const alone = resolveChanges(proposal, { question, start: request.inputs, shown });
-      if (alone.ok) [resolved, previous] = [alone, undefined];
+      const isNew = previous.answered
+        ? alone.ok && (alone.hasChanges || alone.target !== null) && !refersBack(question)
+        : !resolved.ok;
+      if (alone.ok && isNew) [resolved, previous] = [alone, undefined];
     }
     if (!resolved.ok) return say(clarify(resolved.reason, mentions, resolved.detail));
 
