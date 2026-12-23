@@ -4,11 +4,13 @@ import type {
   AskResponse,
   CalculationResponse,
   FieldError,
+  LenderChange,
   LenderDraft,
   LenderRules,
   SavedScenario,
   SaveLenderRequest,
   SaveScenarioRequest,
+  ScenarioComparison,
   ScenarioSummary,
   UpdateScenarioRequest,
 } from '@api/contracts';
@@ -91,10 +93,15 @@ export const api = {
     call<LenderRules>('PUT', `lenders/${encodeURIComponent(key)}`, lender, { password }),
   removeLender: (key: string, rulesVersion: string, password: string) =>
     call<LenderRules>('DELETE', `lenders/${encodeURIComponent(key)}`, { rulesVersion }, { password }),
+  lenderHistory: () => call<LenderChange[]>('GET', 'lenders/history'),
+  undoLenderChange: (id: number, rulesVersion: string, password: string) =>
+    call<LenderRules>('POST', `lenders/history/${id}/undo`, { rulesVersion }, { password }),
   health: () => call<{ status: string }>('GET', 'health'),
   calculate: (inputs: unknown) => call<CalculationResponse>('POST', 'calculations', inputs),
   listScenarios: () => call<ScenarioSummary[]>('GET', 'scenarios'),
   openScenario: (id: string) => call<SavedScenario>('GET', `scenarios/${id}`),
+  compareScenarios: (first: string, second: string) =>
+    call<ScenarioComparison>('GET', `scenarios/compare?first=${first}&second=${second}`),
   createScenario: (request: SaveScenarioRequest) => call<SavedScenario>('POST', 'scenarios', request),
   updateScenario: (id: string, request: UpdateScenarioRequest) =>
     call<SavedScenario>('PUT', `scenarios/${id}`, request),

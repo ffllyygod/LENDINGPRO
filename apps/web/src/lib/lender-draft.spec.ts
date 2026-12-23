@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import type { LenderDraft as DescribedLender } from '@api/contracts';
-import { afterConflict, fromDescription, sourceOf, toLenderDraft, toLenderRequest } from './lender-draft';
+import type { LenderChange, LenderDraft as DescribedLender } from '@api/contracts';
+import {
+  afterConflict,
+  changeTitle,
+  changedRules,
+  fromDescription,
+  sourceOf,
+  toLenderDraft,
+  toLenderRequest,
+} from './lender-draft';
 
 const RULE = {
   key: 'B',
@@ -111,5 +119,28 @@ describe('a form filled in from a description', () => {
     expect(sourceOf(editing, 'buffer')).toBe('Copied from Lender B');
     const edited = { ...editing, draft: { ...editing.draft, buffer: '2' } };
     expect(sourceOf(edited, 'buffer')).toBeNull();
+  });
+});
+
+describe('the history of a lender', () => {
+  const change = (action: string, before: object | null, after: object | null) =>
+    ({ id: 1, at: '', canUndo: true, action, before, after }) as unknown as LenderChange;
+  const rule = RULE;
+
+  it('names each change', () => {
+    expect(changeTitle(change('add', null, rule))).toBe('Lender B added');
+    expect(changeTitle(change('remove', rule, null))).toBe('Lender B removed');
+    expect(changeTitle(change('edit', rule, { ...rule, bufferBp: 200 }))).toBe('Lender B changed');
+    expect(changeTitle(change('undo', null, rule))).toBe('Undo: Lender B put back');
+  });
+
+  it('lists only the rules that differ', () => {
+    const after = { ...rule, name: 'Bank B', interestRateBp: 500, minExpenseCouple: '4100' };
+    expect(changedRules(change('edit', rule, after))).toEqual([
+      { label: 'Name', from: 'Lender B', to: 'Bank B' },
+      { label: 'Interest rate', from: '5.89%', to: '5%' },
+      { label: 'Minimum for a couple', from: '$4,000', to: '$4,100' },
+    ]);
+    expect(changedRules(change('add', null, rule))).toEqual([]);
   });
 });

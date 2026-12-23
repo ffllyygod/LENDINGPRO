@@ -1,4 +1,11 @@
-import type { AskResponse, CalculationResponse, Experiment, LenderEvidence } from '@api/contracts';
+import type {
+  AskResponse,
+  CalculationResponse,
+  Experiment,
+  LenderEvidence,
+  LenderTarget,
+} from '@api/contracts';
+import { FIELD_LABELS, showDetail } from '@/lib/draft';
 import { limitName } from '@/lib/explain';
 import { formatChange, formatMoney } from '@/lib/format';
 
@@ -12,16 +19,16 @@ interface Props {
 }
 
 export function Answer({ answer, canUse, busy, canAsk, onUse, onAsk }: Props) {
-  const { variant, changes, lenders, experiments, notes, suggestions, trace } = answer;
+  const { variant, changes, lenders, experiments, targets, notes, suggestions, trace } = answer;
   return (
     <div className="mt-2 space-y-3">
       {answer.answer.map((paragraph) => (
         <p key={paragraph}>{paragraph}</p>
       ))}
-      {experiments.length > 0 ? (
-        <Experiments experiments={experiments} />
-      ) : (
-        lenders.length > 0 && <Evidence lenders={lenders} showChange={variant !== null} />
+      {targets.length > 0 && <Targets targets={targets} />}
+      {experiments.length > 0 && <Experiments experiments={experiments} />}
+      {targets.length === 0 && experiments.length === 0 && lenders.length > 0 && (
+        <Evidence lenders={lenders} showChange={variant !== null} />
       )}
       {notes.map((note) => (
         <p key={note} className="text-sm text-muted">
@@ -46,7 +53,7 @@ export function Answer({ answer, canUse, busy, canAsk, onUse, onAsk }: Props) {
         </ul>
       )}
 
-      {lenders.length > 0 && (
+      {(lenders.length > 0 || targets.length > 0) && (
         <details className="text-sm text-muted">
           <summary className="min-h-6 font-semibold hover:text-brand">How this was checked</summary>
           <p className="mt-1.5">
@@ -79,6 +86,38 @@ function Evidence({ lenders, showChange }: { lenders: LenderEvidence[]; showChan
             <span className="block font-bold">{formatMoney(lender.maximum)}</span>
             {showChange && <Change amount={lender.change} />}
           </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** What each lender would need for the target loan, and how far away the client is. */
+function Targets({ targets }: { targets: LenderTarget[] }) {
+  return (
+    <ul aria-label="What each lender would need" className="rounded-md bg-wash px-3">
+      {targets.map(({ lenderKey, lenderName, needs }) => (
+        <li key={lenderKey} className="border-line py-2.5 not-first:border-t">
+          <span className="block font-semibold">{lenderName}</span>
+          <dl>
+            {needs.map(({ field, current, needed, change, isEnough }) => (
+              <div key={field} className="mt-1 flex items-baseline justify-between gap-3 text-sm">
+                <dt className="shrink-0 text-muted">{FIELD_LABELS[field]}</dt>
+                <dd className="text-right">
+                  <span className="block font-semibold">
+                    {isEnough || needed === null
+                      ? showDetail(field, current)
+                      : `${change?.startsWith('-') ? 'At most' : 'At least'} ${showDetail(field, needed)}`}
+                  </span>
+                  {isEnough && <span className="text-muted">Already enough</span>}
+                  {!isEnough && needed === null && (
+                    <span className="text-muted">Not enough at any amount</span>
+                  )}
+                  {change !== null && <Change amount={change} />}
+                </dd>
+              </div>
+            ))}
+          </dl>
         </li>
       ))}
     </ul>

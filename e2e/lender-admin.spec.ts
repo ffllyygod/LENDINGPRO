@@ -1,12 +1,12 @@
 import AxeBuilder from '@axe-core/playwright';
 import { type Page, expect, test } from '@playwright/test';
-import type { LenderDraft, LenderRules } from '../apps/api/src/contracts.ts';
+import type { LenderChange, LenderDraft, LenderRules } from '../apps/api/src/contracts.ts';
 
 // Changes are answered here, because the other tests share the same database.
 // The API's own tests check that they are stored, protected and used.
 const PASSWORD = 'a-test-password-only';
 
-async function openAdmin(page: Page, { unlock = true } = {}) {
+async function openAdmin(page: Page, { unlock = true, history = [] as LenderChange[] } = {}) {
   await page.route('**/api/lenders**', async (route) => {
     const request = route.request();
     if (request.method() === 'GET') {
@@ -22,6 +22,7 @@ async function openAdmin(page: Page, { unlock = true } = {}) {
     const rules = await page.request.get('/api/lenders');
     return route.fulfill({ json: { ...((await rules.json()) as LenderRules), canEdit: true } });
   });
+  await page.route('**/api/lenders/history', (route) => route.fulfill({ json: history }));
   await page.goto('/lenders');
   if (!unlock) return;
   await page.getByLabel('Admin password').fill(PASSWORD);
@@ -31,7 +32,10 @@ async function openAdmin(page: Page, { unlock = true } = {}) {
 
 test('shows every rule from the brief without a password', { tag: '@smoke' }, async ({ page }) => {
   await page.goto('/lenders');
-  const lender = page.getByRole('listitem').filter({ hasText: 'Lender B' });
+  // By its heading, because the list of recent changes can name Lender B too.
+  const lender = page
+    .getByRole('listitem')
+    .filter({ has: page.getByRole('heading', { name: 'Lender B', exact: true }) });
   await expect(lender).toContainText('Interest rate5.89%');
   await expect(lender).toContainText('Card commitment3.8%');
   await expect(lender).toContainText('Minimum for a couple$4,000');
@@ -105,6 +109,31 @@ for (const [what, change, message] of [
     }
   });
 }
+
+test('shows what changed, and undoes it only when editing is unlocked', async ({ page }) => {
+  const { rules } = (await (await page.request.get('/api/lenders')).json()) as LenderRules;
+  const after = rules.find((rule) => rule.name === 'Lender B')!;
+  const change = { at: '2026-12-23T10:00:00.000Z', action: 'edit' as const, after };
+  const history: LenderChange[] = [
+    { ...change, id: 2, before: { ...after, interestRateBp: 500 }, canUndo: true },
+    { ...change, id: 1, before: { ...after, bufferBp: 200 }, canUndo: false },
+  ];
+  await openAdmin(page, { unlock: false, history });
+  const recent = page.getByRole('region', { name: 'Recent changes' });
+  await expect(recent).toContainText('Interest rate: from 5% to 5.89%');
+  await expect(recent.getByRole('button')).toHaveCount(0);
+
+  await page.getByLabel('Admin password').fill(PASSWORD);
+  await page.keyboard.press('Enter');
+  const undo = recent.getByRole('button', { name: 'Undo: Lender B changed' });
+  await expect(undo).toHaveCount(1); // the older change is no longer the current one
+  const request = page.waitForRequest('**/api/lenders/history/2/undo');
+  await undo.click();
+  expect((await request).postDataJSON()).toEqual({ rulesVersion: expect.any(String) as string });
+  const status = page.getByRole('status');
+  await expect(status).toHaveText('Lender B is back to its earlier rules.');
+  await expect(status).toBeFocused();
+});
 
 test('locks again after a reload', async ({ page }) => {
   await openAdmin(page);

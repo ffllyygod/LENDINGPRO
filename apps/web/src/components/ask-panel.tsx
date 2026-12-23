@@ -3,7 +3,7 @@
 import type { AskResponse, CalculationResponse } from '@api/contracts';
 import { type FormEvent, Fragment, useEffect, useRef, useState } from 'react';
 import { ApiFailure, api } from '@/lib/api';
-import { sameResults, starterQuestions } from '@/lib/ask';
+import { previousQuestion, sameResults, starterQuestions } from '@/lib/ask';
 import { Answer } from './answer';
 
 interface Entry {
@@ -58,7 +58,9 @@ export function AskPanel({ calculation, outdated, busy, onUse, onRulesChanged }:
     const { signal } = leaving.current;
     try {
       const { inputs, rulesVersion } = calculation;
-      finish({ answer: await api.ask({ question: asked, inputs, rulesVersion }, signal) });
+      const previous = previousQuestion(entries, calculation);
+      const request = { question: asked, inputs, rulesVersion, ...(previous && { previous }) };
+      finish({ answer: await api.ask(request, signal) });
     } catch (error) {
       if (signal.aborted) return;
       const failure = error instanceof ApiFailure ? error : null;
