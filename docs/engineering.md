@@ -36,6 +36,7 @@ This describes the code as built. The first plan is in this file's Git history.
 | `POST /api/lenders/draft` | Turns a description into a filled-in form. Saves nothing. Needs the password |
 | `POST /api/lenders/history/:id/undo` | Undoes one change. Needs the password |
 | `GET /api/health` | Checks the database and reports the running commit |
+| `GET /api/health/live` | Only says that the server runs. `scripts/keep-awake.sh` pings it, so that the free host does not sleep |
 
 Errors have a code, a plain message and, for bad input, the path of each field. 400 is bad input, 401 a wrong password, 404 not found or not yours, 409 a conflict, 429 too many requests, 503 or 504 an unavailable service.
 
