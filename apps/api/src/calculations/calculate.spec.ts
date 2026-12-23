@@ -256,6 +256,19 @@ describe('capacity moves in the right direction', () => {
     });
   });
 
+  // 12,000 × (1 − (12/13)^1200) is just under 12,000. Rounding that discount away gave $12,000.
+  it('does not round up at the highest rate and longest term', () => {
+    const extreme: LenderRule = { ...RULES.A, interestRateBp: 10_000, bufferBp: 0, cardCommitmentBp: 0 };
+    const inputs: ScenarioInputs = { ...CASE_1, netMonthly: '3500', livingMonthly: '2500', termYears: 100 };
+    expect(calculateLender(inputs, extreme)).toMatchObject({
+      maximum: '11000.00',
+      monthlyRepayment: '916.67',
+    });
+    const withBuffer = { ...extreme, bufferBp: 10_000 };
+    const doubled = { ...inputs, netMonthly: '4500' };
+    expect(calculateLender(doubled, withBuffer).maximum).toBe('11000.00');
+  });
+
   it('stays finite at the largest accepted inputs', () => {
     const result = run(RULES.B, CASE_2, {
       netMonthly: '999999999.99',

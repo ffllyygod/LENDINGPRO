@@ -4,9 +4,11 @@ import type { LenderResult, LenderRule, ScenarioInputs, ZeroReason } from '../co
 /** Change this whenever a formula or rounding rule changes. It is part of `rulesVersion`. */
 export const ENGINE_VERSION = 'calc-2';
 
-// 40 significant digits: far more than money needs, so only the final rounding
-// is visible. A private constructor keeps this setting away from other code.
-const D = Decimal.clone({ precision: 40, rounding: Decimal.ROUND_HALF_UP });
+// 100 significant digits. At the highest rate and longest term the forms accept,
+// the discount differs from 1 only after about 80 digits, and losing it would
+// round a limit up to the next $1,000. A private constructor keeps this setting
+// away from other code.
+const D = Decimal.clone({ precision: 100, rounding: Decimal.ROUND_HALF_UP });
 
 const BP_PER_UNIT = 10_000; // 10,000 basis points = 100%
 const MONTHS_PER_YEAR = 12;
