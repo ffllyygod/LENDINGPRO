@@ -20,4 +20,10 @@ export class HealthController {
     }
     return { status: 'ok', commit: this.config.RENDER_GIT_COMMIT };
   }
+
+  /** Only says that the server runs. Pings use it, so that they do not keep the database awake. */
+  @Get('live')
+  live(): { status: 'ok' } {
+    return { status: 'ok' };
+  }
 }

@@ -1,8 +1,8 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiError, CalculationResponse } from '../src/contracts.ts';
-import type { PrismaService } from '../src/prisma/prisma.service.ts';
+import { PrismaService } from '../src/prisma/prisma.service.ts';
 import { createApp, seed } from './app.ts';
 import { CASE_2, referenceRows } from './fixtures.ts';
 
@@ -173,5 +173,12 @@ describe('GET /api/health', () => {
   it('reports readiness and the running commit', async () => {
     const response = await request(app.getHttpServer()).get('/api/health').expect(200);
     expect(response.body).toEqual({ status: 'ok', commit: 'local' });
+  });
+
+  it('answers a ping without touching the database', async () => {
+    const query = vi.spyOn(app.get(PrismaService), '$queryRaw');
+    await request(app.getHttpServer()).get('/api/health/live').expect(200, { status: 'ok' });
+    expect(query).not.toHaveBeenCalled();
+    query.mockRestore();
   });
 });
