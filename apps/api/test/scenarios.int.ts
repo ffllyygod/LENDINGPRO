@@ -1,7 +1,13 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { ApiError, CalculationResponse, SavedScenario, ScenarioSummary } from '../src/contracts.ts';
+import type {
+  ApiError,
+  CalculationResponse,
+  SavedScenario,
+  ScenarioComparison,
+  ScenarioSummary,
+} from '../src/contracts.ts';
 import { SAVES_PER_MINUTE } from '../src/scenarios/scenarios.controller.ts';
 import type { PrismaService } from '../src/prisma/prisma.service.ts';
 import { createApp, seed } from './app.ts';
@@ -224,6 +230,49 @@ describe('bad requests', () => {
     await user
       .put(`/api/scenarios/${id}`)
       .send(draft({ revision: 1 }))
+      .expect(404);
+  });
+});
+
+describe('comparing two saved scenarios', () => {
+  const compare = (user: Browser, first: string, second: string) =>
+    user.get(`/api/scenarios/compare?first=${first}&second=${second}`);
+
+  it('shows each lender, every changed detail and the difference', async () => {
+    const user = browser();
+    const first = await save(user);
+    const second = await save(user, { name: 'Cards cut', inputs: { ...CASE_2, cardLimits: '5000' } });
+    const body = (await compare(user, first.id, second.id).expect(200)).body as ScenarioComparison;
+    expect(body).toMatchObject({ first, second, highestChange: '38000.00', sameRules: true });
+    expect(body.lenders).toEqual([
+      { name: 'Lender A', first: '935000.00', second: '935000.00', change: '0.00' },
+      { name: 'Lender B', first: '926000.00', second: '973000.00', change: '47000.00' },
+      { name: 'Lender C', first: '935000.00', second: '935000.00', change: '0.00' },
+    ]);
+    expect(body.inputs).toEqual([{ field: 'cardLimits', from: '15000', to: '5000' }]);
+  });
+
+  it('says when the rules or the lenders differ', async () => {
+    const user = browser();
+    const first = await save(user);
+    await prisma.lender.update({ where: { key: 'A' }, data: { name: 'Lender X' } });
+    const calculated = await user.post('/api/calculations').send(CASE_2);
+    const second = await save(user, { rulesVersion: (calculated.body as CalculationResponse).rulesVersion });
+    const body = (await compare(user, first.id, second.id).expect(200)).body as ScenarioComparison;
+    expect(body.sameRules).toBe(false);
+    expect(body.lenders).toContainEqual({ name: 'Lender A', first: '935000.00', second: null, change: null });
+    expect(body.lenders).toContainEqual({ name: 'Lender X', first: null, second: '935000.00', change: null });
+  });
+
+  it('never shows another browser’s scenario', async () => {
+    const [user, other] = [browser(), browser()];
+    const mine = await save(user);
+    const theirs = await save(other);
+    for (const second of [theirs.id, UNKNOWN_ID, 'not-an-id']) {
+      expect(codeOf(await compare(user, mine.id, second).expect(404))).toBe('scenario_not_found');
+    }
+    await request(app.getHttpServer())
+      .get(`/api/scenarios/compare?first=${mine.id}&second=${mine.id}`)
       .expect(404);
   });
 });

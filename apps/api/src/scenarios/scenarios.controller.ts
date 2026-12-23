@@ -8,6 +8,7 @@ import {
   ParseUUIDPipe,
   Post,
   Put,
+  Query,
   Req,
   Res,
   UseGuards,
@@ -23,6 +24,7 @@ import { APP_CONFIG, type AppConfig } from '../config.ts';
 import type {
   SavedScenario,
   SaveScenarioRequest,
+  ScenarioComparison,
   ScenarioSummary,
   UpdateScenarioRequest,
 } from '../contracts.ts';
@@ -33,7 +35,8 @@ import { ScenarioService } from './scenario.service.ts';
 /** Slows a script that would fill the free database. */
 export const SAVES_PER_MINUTE = 30;
 
-const ScenarioId = () => Param('id', new ParseUUIDPipe({ exceptionFactory: scenarioNotFound }));
+const uuid = new ParseUUIDPipe({ exceptionFactory: scenarioNotFound });
+const ScenarioId = () => Param('id', uuid);
 
 @Controller('scenarios')
 @UseGuards(OriginGuard)
@@ -49,6 +52,16 @@ export class ScenariosController {
   async list(@Req() request: Request): Promise<ScenarioSummary[]> {
     const owner = currentOwner(request);
     return owner ? this.scenarios.list(owner) : [];
+  }
+
+  // Before ":id", which would match it too.
+  @Get('compare')
+  compare(
+    @Req() request: Request,
+    @Query('first', uuid) first: string,
+    @Query('second', uuid) second: string,
+  ): Promise<ScenarioComparison> {
+    return this.scenarios.compare(this.requireOwner(request), first, second);
   }
 
   @Get(':id')
