@@ -16,6 +16,7 @@ The API runs on a free plan that sleeps after 15 idle minutes, so the first calc
 5. Choose **Print or save PDF** for a client copy, one page for up to four lenders.
 6. Change **Living expenses** to an amount **a week** and calculate again.
 7. Open **Lender rules** at the top. Your work is still there when you come back.
+8. With the admin password, describe a lender in your own words. AI fills in the form, and you check it and save.
 
 The lenders and sample clients are made up. Please don't enter real client details.
 
@@ -54,9 +55,10 @@ Two settings in `apps/api/.env` are optional:
 | `npm run test:integration` | HTTP, PostgreSQL, ownership and conflicting edits. Uses its own test database |
 | `npm run test:e2e` | The built app in Chromium, on desktop and phone sizes, with an automated accessibility scan. Run `npx playwright install chromium` once first |
 | `npm run eval` | The 10 assistant questions, using real AI models. Needs a key |
+| `npm run eval:lenders -w @lendingpro/api` | 14 lender descriptions, using real AI models. Needs a key |
 | `npm run lint && npm run typecheck && npm run format:check` | Code style and types |
 
-All automated tests use a scripted AI provider, except `npm run eval` and one question to the live site after each release.
+All automated tests use a scripted AI provider, except the two evaluations and one question to the live site after each release.
 
 ## How it works
 
@@ -95,6 +97,7 @@ There is one calculator: [`calculate.ts`](apps/api/src/calculations/calculate.ts
 | No accounts. A random cookie owns the saved scenarios | Accounts are outside the brief | Clearing cookies loses access to saved work |
 | Free AI models from two providers, NVIDIA then OpenRouter | One slow or full service does not stop the assistant | More code than a single call. Free models can change without notice |
 | Amounts typed by the week, fortnight, month or year are converted by the API, through a full year | One place for all sums, and four weeks are not a month. The typed amount is kept, so it reopens as typed | The converted amount appears only after calculating |
+| AI can fill in the lender form but cannot save it. Each value must be in the text, in the right unit, and the form shows the words it came from | One misread rate would change every calculation, so a person checks it first | One more click than saving directly |
 | One password for lender rules, and anyone can read them | Reviewers can see the rules but cannot change results for everyone | No record of who made a change |
 | PDF export uses the browser's print window | No PDF library. Only a small print page to maintain | One extra step for the user |
 
@@ -121,6 +124,7 @@ Run on 23 December 2026 with real models. The score checks the values and the ty
 | Both sets again, after lenders went by name in the prompt | 10/10 and 26/26, on NVIDIA |
 | Both sets again, after the fixes below (prompt ask-4) | 10/10 and 26/26, on NVIDIA |
 | 24 questions taken from two reviews of the app | 24/24, on NVIDIA |
+| 14 descriptions of a lender | 14/14, on NVIDIA. An earlier run got 13 and led to a fix |
 
 The held-out questions were written before the prompt was tuned. Only the first 25/26 is a fair result for unseen questions, because later changes were informed by it. The review questions are ones the assistant once got wrong, so 24/24 shows that they are fixed, not how it does on new questions. One held-out question changed with the product: weekly amounts used to be refused and are now converted.
 
