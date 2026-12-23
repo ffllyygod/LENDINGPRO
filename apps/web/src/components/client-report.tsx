@@ -23,7 +23,7 @@ const BREAKDOWN: typeof SUMMARY = [
   ['Set aside for cards', (result) => formatMoney(result.cardCommitment)],
   ['Left each month', (result) => formatMoney(result.surplus)],
   ['Monthly budget limit', (result) => formatCents(result.servicingLimit)],
-  ['Debt-to-income limit', (result) => formatCents(result.dtiLimitRaw)],
+  ['Debt-to-income limit', (result) => formatCents(result.dtiLimit)],
   ['Interest rate', (result) => formatPercent(result.interestRateBp)],
   ['Rate used to test the budget', (result) => formatPercent(result.assessmentRateBp)],
 ];

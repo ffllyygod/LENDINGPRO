@@ -181,7 +181,7 @@ export function AskPanel({ calculation, outdated, busy, onUse, onRulesChanged }:
         <p id="question-note" className="mt-2 text-sm text-muted">
           {outdated
             ? 'Calculate again to ask about the new details.'
-            : 'Your question goes to a free AI service, so leave out names. The client\u2019s figures are not sent.'}
+            : 'Your question goes to a free AI service, so leave out names and personal details. The form is not sent.'}
         </p>
       </form>
     </section>

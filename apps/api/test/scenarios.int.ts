@@ -57,6 +57,17 @@ describe('saving and reopening', () => {
     expect((await open(user, id)).calculation.inputs).toMatchObject({ livingMonthly: '4333.33', enteredAs });
   });
 
+  it('uses the session that the calculation started', async () => {
+    const user = browser();
+    const calculated = await user.post('/api/calculations').send(CASE_2).expect(200);
+    expect(String(calculated.headers['set-cookie'])).toMatch(/lp_session=[\w-]{43};.*HttpOnly/);
+    const saved = await user.post('/api/scenarios').send(draft()).expect(201);
+    expect(saved.headers['set-cookie']).toBeUndefined();
+    const again = await user.post('/api/calculations').send(CASE_2).expect(200);
+    expect(again.headers['set-cookie']).toBeUndefined();
+    expect((await user.get('/api/scenarios').expect(200)).body).toHaveLength(1);
+  });
+
   it('lists the most recently updated scenario first', async () => {
     const user = browser();
     const first = await save(user, { name: 'First' });

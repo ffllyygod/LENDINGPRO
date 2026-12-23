@@ -175,7 +175,8 @@ export function Workspace() {
           : api.createScenario(request),
       ({ calculation: stored, ...scenario }) => {
         setCalculation(stored);
-        setName(scenario.name);
+        // A name typed while the save was running is newer, so it stays.
+        setName((current) => (current === name ? scenario.name : current));
         setSaved({ ...scenario, draft: toDraft(stored.inputs) });
       },
     );

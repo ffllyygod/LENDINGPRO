@@ -234,11 +234,22 @@ describe('requests that never reach a provider', () => {
 });
 
 describe('limits and failures', () => {
-  const cookieOf = (response: request.Response) => response.headers['set-cookie']![0]!.split(';')[0]!;
+  const newBrowser = async () => {
+    const response = await request(app.getHttpServer()).post('/api/calculations').send(CASE_2).expect(200);
+    return response.headers['set-cookie']![0]!.split(';')[0]!;
+  };
+
+  // A slow first answer used to replace the session of a save made meanwhile, which hid that save.
+  it('never starts or replaces a session', async () => {
+    respondWith(() => modelCalls(calculate({ question_type: 'explain_result' })));
+    const response = await ask('Why?').set('X-Forwarded-For', '203.0.113.150');
+    expect(response.status).toBe(200);
+    expect(response.headers['set-cookie']).toBeUndefined();
+  });
 
   it('allows one question at a time for each browser', async () => {
     respondWith(() => modelCalls(calculate({ question_type: 'explain_result' })));
-    const cookie = cookieOf(await ask('Why?'));
+    const cookie = await newBrowser();
     let finish = () => {};
     respondWith(
       () =>
@@ -247,7 +258,7 @@ describe('limits and failures', () => {
         ),
     );
     const first = ask('Why?', { cookie }).then((response) => response);
-    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
     const second = await ask('Why?', { cookie });
     expect([second.status, (second.body as { code: string }).code]).toEqual([429, 'question_in_progress']);
     finish();
@@ -256,8 +267,8 @@ describe('limits and failures', () => {
 
   it('limits each browser, says when to retry, and sends nothing more', async () => {
     respondWith(() => modelCalls(calculate({ question_type: 'explain_result' })));
-    const cookie = cookieOf(await ask('Why?').set('X-Forwarded-For', '203.0.113.1'));
-    for (let i = 1; i < QUESTIONS_PER_SESSION; i++) {
+    const cookie = await newBrowser();
+    for (let i = 0; i < QUESTIONS_PER_SESSION; i++) {
       await ask('Why?', { cookie }).set('X-Forwarded-For', `203.0.113.${i + 1}`);
     }
     const before = sent.length;
