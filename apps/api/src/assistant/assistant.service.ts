@@ -38,7 +38,7 @@ import {
 import { MAX_QUESTION_LENGTH } from './assistant.schema.ts';
 import { listChanges } from '../common/input-changes.ts';
 import { RateLimit } from '../common/rate-limit.ts';
-import { type Resolution, fieldsNamed, resolveChanges } from './resolve-changes.ts';
+import { type Resolution, fieldsNamed, resolveChanges, withoutRepeats } from './resolve-changes.ts';
 import {
   CALCULATE,
   type CalculateArguments,
@@ -190,7 +190,8 @@ export class AssistantService {
     });
     if (previous && isCompleteQuestion(question)) {
       // The model may take a new question for a follow-up. If it stands by itself, the old one can go.
-      const alone = resolveChanges(proposal, { question, start: request.inputs, shown });
+      const own = previous.answered ? withoutRepeats(proposal, question, previous, request.inputs) : proposal;
+      const alone = resolveChanges(own, { question, start: request.inputs, shown });
       const isNew = previous.answered
         ? alone.ok && (alone.hasChanges || alone.target !== null) && !refersBack(question)
         : !resolved.ok;
