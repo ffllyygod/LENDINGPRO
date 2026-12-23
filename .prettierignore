@@ -1,0 +1,8 @@
+node_modules
+dist
+.next
+generated
+package-lock.json
+docs
+*.md
+.claude

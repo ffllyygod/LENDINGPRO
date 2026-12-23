@@ -1,0 +1,12 @@
+# Allow only what the API image needs. Everything else stays out, secrets included.
+*
+!package.json
+!package-lock.json
+!apps
+apps/*/node_modules
+apps/*/dist
+apps/*/.next
+apps/api/src/generated
+apps/api/test
+**/.env
+**/.env.*
