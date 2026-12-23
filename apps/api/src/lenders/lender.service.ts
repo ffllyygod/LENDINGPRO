@@ -51,7 +51,14 @@ export class LenderService {
     return this.change('add', rulesVersion, async (transaction, { rules }) => {
       refuseMoreThanMax(rules);
       refuseTakenName(rule.name, rules);
-      const key = freeKey(rules.map((existing) => existing.key));
+      const past = await transaction.lenderChange.findMany({
+        distinct: ['lenderKey'],
+        select: { lenderKey: true },
+      });
+      const key = freeKey(
+        rules.map((existing) => existing.key),
+        past.map((change) => change.lenderKey),
+      );
       const { _max } = await transaction.lender.aggregate({ _max: { sortOrder: true } });
       return transaction.lender.create({ data: { ...rule, key, sortOrder: (_max.sortOrder ?? 0) + 1 } });
     });
@@ -141,8 +148,10 @@ export class LenderService {
 /**
  * Prisma reports a lost race in two ways. A failed query has a Prisma code. A
  * failed commit has only the PostgreSQL code, 40001, inside the driver's error.
+ * Reading the rules wraps either one in an error that is safe to show.
  */
-function lostTheRace(error: unknown): boolean {
+export function lostTheRace(error: unknown): boolean {
+  if (error instanceof ApiException) return lostTheRace(error.cause);
   if (error instanceof Prisma.PrismaClientKnownRequestError) return ['P2034', 'P2002'].includes(error.code);
   const cause = error instanceof Error ? error.cause : null;
   return (
@@ -192,6 +201,11 @@ function refuseTakenName(name: string, others: RuleSet['rules']): void {
   throw ApiException.invalid([{ path: 'name', message: 'Another lender already has this name' }]);
 }
 
-/** The next unused letter. There are always enough, because MAX_LENDERS is below 26. */
-const freeKey = (taken: readonly string[]) =>
-  [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].find((letter) => !taken.includes(letter))!;
+/**
+ * The next letter that no lender has had, so that a removed lender can still
+ * come back. After 26 lenders, letters of removed ones are used again.
+ */
+const freeKey = (taken: readonly string[], past: readonly string[]) => {
+  const free = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].filter((letter) => !taken.includes(letter));
+  return free.find((letter) => !past.includes(letter)) ?? free[0]!;
+};

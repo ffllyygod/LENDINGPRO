@@ -2,6 +2,8 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Logger } from '@nestjs/common';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiException } from '../src/common/api-exception.ts';
+import { LenderRepository } from '../src/lenders/lender.repository.ts';
 import { WRONG_PASSWORDS_OVERALL, WRONG_PASSWORDS_PER_MINUTE } from '../src/lenders/admin.guard.ts';
 import type {
   ApiError,
@@ -33,6 +35,7 @@ let prisma: PrismaService;
 beforeAll(async () => void ({ app, prisma } = await createApp()));
 const restoreLenders = async () => {
   await prisma.lender.deleteMany();
+  await prisma.lenderChange.deleteMany();
   seed();
 };
 beforeEach(restoreLenders);
@@ -135,6 +138,19 @@ describe('changing lender rules', () => {
       expect(both.filter((response) => response.status === 200)).toHaveLength(1);
     }
     expect([...outcomes].sort()).toEqual(['200 saved', '409 rules_changed']);
+  });
+
+  it('reports a clash as a conflict even when reading the rules is what failed', async () => {
+    const { rulesVersion } = await current();
+    const lenders = app.get(LenderRepository);
+    const load = lenders.loadRuleSet.bind(lenders);
+    const clash = new Error('commit failed', { cause: { originalCode: '40001' } });
+    vi.spyOn(lenders, 'loadRuleSet')
+      .mockImplementationOnce(load)
+      .mockRejectedValueOnce(ApiException.databaseUnavailable(clash));
+    const response = await send('put', '/A', { ...NEW_LENDER, rulesVersion }).expect(409);
+    expect(codeOf(response)).toBe('rules_changed');
+    expect(await current()).toMatchObject({ rulesVersion });
   });
 
   it('refuses two lenders with one name, and removing the last lender', async () => {
@@ -371,6 +387,16 @@ describe('history and undo', () => {
     await send('post', '', { ...NEW_LENDER, rulesVersion: before.rulesVersion }).expect(201);
     expect((await undo((await history())[0]!.id)).status).toBe(200);
     expect(await current()).toEqual(before);
+  });
+
+  it('can still bring back a removed lender after another one was added', async () => {
+    const before = await current();
+    await send('delete', '/C', { rulesVersion: before.rulesVersion }).expect(200);
+    const removal = (await history())[0]!.id;
+    await send('post', '', { ...NEW_LENDER, rulesVersion: (await current()).rulesVersion }).expect(201);
+    expect((await current()).rules.map(({ key }) => key)).toEqual(['A', 'B', 'D']);
+    expect((await undo(removal)).status).toBe(200);
+    expect((await current()).rules.map(({ key }) => key)).toEqual(['A', 'B', 'C', 'D']);
   });
 
   it('never undoes past a newer change to the same lender', async () => {
