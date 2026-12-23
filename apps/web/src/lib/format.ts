@@ -20,6 +20,9 @@ export const formatCents = (amount: string) => withMinus(cents.format(Number(amo
 export const formatMoney = (amount: string) =>
   /\.0*[1-9]/.test(amount) ? formatCents(amount) : withMinus(whole.format(Number(amount)));
 
+/** "+$47,000" or "\u2212$25,000" */
+export const formatChange = (amount: string) => (Number(amount) > 0 ? '+' : '') + formatMoney(amount);
+
 /** 589 becomes "5.89%", and 8000 becomes "80%". */
 export const formatPercent = (basisPoints: number) =>
   `${basisPoints % 100 === 0 ? basisPoints / 100 : (basisPoints / 100).toFixed(2).replace(/0$/, '')}%`;

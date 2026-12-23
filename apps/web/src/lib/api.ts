@@ -1,5 +1,7 @@
 import type {
   ApiError,
+  AskRequest,
+  AskResponse,
   CalculationResponse,
   FieldError,
   SavedScenario,
@@ -25,13 +27,19 @@ const isApiError = (body: unknown): body is ApiError =>
 // The free host can take about a minute to wake, so requests wait longer than usual.
 const TIMEOUT_MS = 90_000;
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function call<T>(method: string, path: string, body?: unknown, cancel?: AbortSignal): Promise<T> {
   let response: Response;
   let payload: unknown;
+  // Written by hand because AbortSignal.any is missing from some browsers Next.js supports.
+  const controller = new AbortController();
+  const stop = () => controller.abort();
+  const timer = setTimeout(stop, TIMEOUT_MS);
+  if (cancel?.aborted) stop();
+  cancel?.addEventListener('abort', stop);
   try {
     response = await fetch(`/api/${path}`, {
       method,
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: controller.signal,
       ...(body !== undefined && {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
@@ -43,6 +51,9 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
       'unreachable',
       'The calculator can\u2019t be reached. Check your connection and try again.',
     );
+  } finally {
+    clearTimeout(timer);
+    cancel?.removeEventListener('abort', stop);
   }
   if (response.ok) return payload as T;
   if (isApiError(payload)) throw new ApiFailure(payload.code, payload.message, payload.fields);
@@ -57,4 +68,6 @@ export const api = {
   createScenario: (request: SaveScenarioRequest) => call<SavedScenario>('POST', 'scenarios', request),
   updateScenario: (id: string, request: UpdateScenarioRequest) =>
     call<SavedScenario>('PUT', `scenarios/${id}`, request),
+  ask: (request: AskRequest, cancel: AbortSignal) =>
+    call<AskResponse>('POST', 'assistant/questions', request, cancel),
 };

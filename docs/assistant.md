@@ -4,6 +4,24 @@
 
 Follow [A3 provider routing](providers.md) on every route. The owner requires free-only OpenRouter and NVIDIA, two credentials each, with shared quota handling and automatic failover.
 
+## As built (23 December 2026)
+
+This section describes the code. Where it differs from the plan below, this section is right.
+
+1. One model turn with a forced tool call. The model gets the question, the lender names and the input names. It never gets the client's figures.
+2. Two tools. `calculate_borrowing_power` takes a question type, a topic, lender keys and changes. `respond_without_numbers` takes only a reason, and the API owns the wording.
+3. A change is a field, an operation and a number from the question. Operations are `set`, `increase_by`, `decrease_by` and the two percentage versions. NestJS does the arithmetic.
+4. `question.ts` reads the numbers in the question without AI. `resolve-changes.ts` refuses any proposed number, field or direction that the question does not support, and asks instead. Every number in the question must be used, already be on screen, or be pointed out.
+5. "Paid off the car loan" is calculated, not clarified. It clears repayments and balances and states that it assumes this is the only loan. This was the owner's decision.
+6. Paying off a credit card is explained, not calculated, because lenders count the limit.
+7. "What holds them back most?" names each lender's limit, then reruns the calculator with up to five fixed changes and shows every result.
+8. "Can they borrow $1 million?" is answered by comparing that amount with the results. Working backwards to a required income is declined.
+9. Advice is declined by the model, and again by a fixed check if the model misses it.
+10. A reply without a valid tool call is asked for once more, then sent to the next provider, within the same limits.
+11. Limits are 10 questions a minute per browser, 20 per address and 15 requests a minute per provider. A question has 15 seconds, and each attempt 7.
+
+Evaluation uses [evals.json](evals.json) for the ten questions and [evals-held-out.json](evals-held-out.json) for 26 written before the prompt was tuned. Run `npm run eval` or `npm run eval -- held-out`.
+
 ## Proposed minimal loop
 
 1. Accept a question (trimmed, bounded to 1,000 characters), validated baseline and matching rules version. Treat the question as untrusted text. Never send a name, owner cookie, database ID, key or logs to the provider. Send only the context needed to identify the request, e.g. available lender keys and supported input names. Warn users to omit personal identifiers. Configure server-only credentials, per-session rate limits and a short total timeout.
@@ -17,7 +35,7 @@ Follow [A3 provider routing](providers.md) on every route. The owner requires fr
 ### Scope examples
 
 - “Why does C win?” Check the premise. In case 2 it shares the lead with A. Explain both C's surplus and its DTI cap. Never explain a false lead.
-- “Pay off the car” is ambiguous because the form has aggregate fields. Ask for remaining total repayments and balances. Only if the user specifies this is the sole loan and both go to zero may both be cleared. Keep all other inputs fixed.
+- “Pay off the car” clears repayments and balances and states the assumption that it is the only loan. A part payment is asked about or applied to the balance only.
 - “What's holding them back most?” Identify each binding constraint. No universal most important input exists without a defined perturbation. Offer to test a specific change. An optional sensitivity comparison must disclose its perturbations and compare like units.
 - Advice response example — “I can explain the borrowing estimates or test a change to the inputs. I can't recommend buying a property or choosing a loan.”
 

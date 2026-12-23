@@ -77,12 +77,7 @@ export class ScenarioService {
   /** Recalculates on the server. Results sent by a browser are never stored. */
   private async snapshot(request: SaveScenarioRequest) {
     const ruleSet = await this.lenders.loadRuleSet();
-    if (ruleSet.version !== request.rulesVersion) {
-      throw new ApiException(HttpStatus.CONFLICT, {
-        code: 'rules_changed',
-        message: 'Lender rules have changed since you calculated. Calculate again, then save.',
-      });
-    }
+    if (ruleSet.version !== request.rulesVersion) throw ApiException.rulesChanged('save');
     return {
       version: ruleSet.version,
       content: {

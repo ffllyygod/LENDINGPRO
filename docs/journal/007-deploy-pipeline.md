@@ -19,3 +19,5 @@
 **AI use** — Claude Code wrote the job and rehearsed its parts. The owner's review is pending.
 
 **Next** — Merge, watch the first release, then build the assistant.
+
+**Afterwards** — The first release updated the database, then stopped because the Render deploy hook secret was not a valid URL. Nothing half-released: the website had not been published yet and the API kept running. The owner replaced the secret, and the rerun passed every step. The API reported the new commit after five checks, and three browser tests passed on the live site.

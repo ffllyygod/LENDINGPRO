@@ -2,7 +2,7 @@ import type { CalculationResponse, LenderResult } from '@api/contracts';
 import { formatList } from './format';
 
 /** The brief's terms, with the plain-English name first. */
-export const limitName = (result: LenderResult) => {
+export const limitName = (result: Pick<LenderResult, 'limit' | 'limitsTied'>) => {
   if (result.limitsTied) return 'Servicing and DTI (equal)';
   return result.limit === 'dti' ? 'Debt-to-income (DTI)' : 'Monthly budget (servicing)';
 };
