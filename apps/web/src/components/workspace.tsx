@@ -340,6 +340,9 @@ export function Workspace() {
                       Save as new
                     </button>
                   )}
+                  <span id="save-status" role="status" className="self-center text-sm text-muted sm:pt-6">
+                    {saveStatus()}
+                  </span>
                   <button
                     type="button"
                     disabled={busy || outdated}
@@ -348,9 +351,6 @@ export function Workspace() {
                   >
                     Print or save PDF
                   </button>
-                  <span id="save-status" role="status" className="self-center text-sm text-muted sm:pt-6">
-                    {saveStatus()}
-                  </span>
                 </form>
               </section>
             )}
