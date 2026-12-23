@@ -1,5 +1,12 @@
 import { z } from 'zod';
 
+/** A blank line in an env file means the key is not set. */
+const optionalSecret = z
+  .string()
+  .trim()
+  .optional()
+  .transform((value) => value || undefined);
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(3001),
@@ -10,6 +17,22 @@ const envSchema = z.object({
   }),
   /** Commit being served. Render sets this, and the deploy job waits for it. */
   RENDER_GIT_COMMIT: z.string().default('local'),
+
+  // The assistant is optional. Without a key it is off, and everything else works.
+  NVIDIA_API_KEY_1: optionalSecret,
+  NVIDIA_API_KEY_2: optionalSecret,
+  OPENROUTER_API_KEY_1: optionalSecret,
+  OPENROUTER_API_KEY_2: optionalSecret,
+  NVIDIA_MODEL: z.string().min(1).default('nvidia/nemotron-3.5-super-vl-120b-a12b'),
+  OPENROUTER_MODEL: z
+    .string()
+    .endsWith(':free', 'must be a free model, ending in ":free"')
+    .default('nvidia/nemotron-3.5-lightning:free'),
+  AI_PROVIDER_ORDER: z
+    .string()
+    .default('nvidia,openrouter')
+    .transform((value) => value.split(',').map((name) => name.trim()))
+    .pipe(z.array(z.enum(['nvidia', 'openrouter'])).min(1)),
 });
 
 export type AppConfig = z.infer<typeof envSchema>;

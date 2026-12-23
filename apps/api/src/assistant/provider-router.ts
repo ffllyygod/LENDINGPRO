@@ -1,0 +1,210 @@
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { APP_CONFIG, type AppConfig } from '../config.ts';
+import {
+  callProvider,
+  type FailureKind,
+  ProviderFailure,
+  type ProviderName,
+  type ProviderReply,
+  type ProviderRequest,
+} from './provider-client.ts';
+import { RateLimit } from './rate-limit.ts';
+import { CALCULATE, PROMPT_VERSION, RESPOND } from './tools.ts';
+
+/** One budget for a question, however many providers it takes. */
+export const TOTAL_TIMEOUT_MS = 15_000;
+export const ATTEMPT_TIMEOUT_MS = 7_000;
+export const MAX_ATTEMPTS = 4;
+export const PROVIDER_REQUESTS_PER_MINUTE = 15;
+const THROTTLED_WAIT_MS = 60_000;
+const TRANSIENT_WAIT_MS = 30_000;
+const MIN_USEFUL_MS = 500;
+const KNOWN_TOOLS: readonly string[] = [CALCULATE, RESPOND];
+
+interface Slot {
+  /** Used in logs instead of anything derived from the key. */
+  alias: string;
+  apiKey: string;
+  rejected: boolean;
+}
+
+interface Provider {
+  name: ProviderName;
+  model: string;
+  slots: Slot[];
+  /** When it may be tried again. Infinity means not until a restart. */
+  restingUntil: number;
+  /** After a rest, one question tests the provider while others skip it. */
+  probing: boolean;
+}
+
+export class NoProviderAvailable extends Error {
+  constructor(readonly timedOut: boolean) {
+    super('no AI provider available');
+  }
+}
+/** The provider answered, but refused the request. Trying elsewhere would be working around it. */
+export class RequestRefused extends Error {}
+export class RequestCancelled extends Error {}
+
+export interface RoutedReply extends ProviderReply {
+  provider: ProviderName;
+  attempts: number;
+}
+
+/**
+ * Tries providers in order until one answers. The second key of a provider is a
+ * spare for a rejected key. It is never used after a rate limit, because both
+ * keys share the same allowance.
+ */
+@Injectable()
+export class ProviderRouter {
+  private readonly logger = new Logger('AiCalls');
+  private readonly providers: Provider[];
+  private readonly outbound = new RateLimit(PROVIDER_REQUESTS_PER_MINUTE);
+
+  constructor(@Inject(APP_CONFIG) config: AppConfig) {
+    const settings: Record<ProviderName, { model: string; alias: string; keys: (string | undefined)[] }> = {
+      nvidia: {
+        model: config.NVIDIA_MODEL,
+        alias: 'NV',
+        keys: [config.NVIDIA_API_KEY_1, config.NVIDIA_API_KEY_2],
+      },
+      openrouter: {
+        model: config.OPENROUTER_MODEL,
+        alias: 'OR',
+        keys: [config.OPENROUTER_API_KEY_1, config.OPENROUTER_API_KEY_2],
+      },
+    };
+    this.providers = [...new Set(config.AI_PROVIDER_ORDER)].map((name) => {
+      const { model, alias, keys } = settings[name];
+      const slots = keys
+        .map((apiKey, index) => ({ alias: `${alias}${index + 1}`, apiKey, rejected: false }))
+        .filter((slot): slot is Slot => slot.apiKey !== undefined)
+        .filter((slot, index, all) => all.findIndex((other) => other.apiKey === slot.apiKey) === index);
+      return { name, model, slots, restingUntil: 0, probing: false };
+    });
+  }
+
+  async ask(
+    request: Pick<ProviderRequest, 'system' | 'question' | 'tools'>,
+    context: { requestId: string; signal: AbortSignal },
+  ): Promise<RoutedReply> {
+    const deadline = Date.now() + TOTAL_TIMEOUT_MS;
+    let attempts = 0;
+
+    for (const provider of this.providers) {
+      const isProbe = this.claim(provider);
+      if (isProbe === null) continue;
+      try {
+        for (const slot of provider.slots) {
+          if (slot.rejected) continue;
+          const timeLeft = deadline - Date.now();
+          if (timeLeft < MIN_USEFUL_MS) throw new NoProviderAvailable(true);
+          if (attempts >= MAX_ATTEMPTS) throw new NoProviderAvailable(false);
+          if (this.outbound.take(provider.name) > 0) break;
+
+          attempts += 1;
+          const outcome = await this.attempt(provider, slot, request, context, attempts, timeLeft);
+          if (outcome instanceof ProviderFailure) {
+            if (outcome.kind === 'refused') throw new RequestRefused();
+            this.recordFailure(provider, slot, outcome);
+            if (outcome.kind !== 'credential') break;
+            continue;
+          }
+          provider.restingUntil = 0;
+          return { ...outcome, provider: provider.name, attempts };
+        }
+      } finally {
+        if (isProbe) provider.probing = false;
+      }
+    }
+    throw new NoProviderAvailable(deadline - Date.now() < MIN_USEFUL_MS);
+  }
+
+  /** Returns null when the provider should be skipped, or whether this question is its test. */
+  private claim(provider: Provider): boolean | null {
+    if (provider.slots.every((slot) => slot.rejected) || provider.probing) return null;
+    if (provider.restingUntil === 0) return false;
+    if (Date.now() < provider.restingUntil) return null;
+    provider.probing = true;
+    return true;
+  }
+
+  private recordFailure(provider: Provider, slot: Slot, { kind, retryAfterMs }: ProviderFailure): void {
+    const rest = (ms: number) => (provider.restingUntil = Date.now() + ms);
+    switch (kind) {
+      case 'credential':
+        slot.rejected = true;
+        return;
+      case 'throttled':
+        // A little randomness stops every waiting question from returning at once.
+        rest(retryAfterMs ?? THROTTLED_WAIT_MS * (1 + Math.random() / 4));
+        return;
+      case 'transient':
+        rest(retryAfterMs ?? TRANSIENT_WAIT_MS);
+        return;
+      case 'quota':
+        rest(retryAfterMs ?? Infinity);
+        return;
+      case 'model':
+        rest(Infinity);
+    }
+  }
+
+  private async attempt(
+    provider: Provider,
+    slot: Slot,
+    request: Pick<ProviderRequest, 'system' | 'question' | 'tools'>,
+    { requestId, signal }: { requestId: string; signal: AbortSignal },
+    attempt: number,
+    timeLeft: number,
+  ): Promise<ProviderReply | ProviderFailure> {
+    const startedAt = Date.now();
+    const timeout = new AbortController();
+    const timer = setTimeout(() => timeout.abort(), Math.min(ATTEMPT_TIMEOUT_MS, timeLeft));
+    const log = (outcome: 'ok' | 'cancelled' | FailureKind, reply?: ProviderReply, status?: number | null) =>
+      // Names follow the OpenTelemetry conventions for generative AI. The question,
+      // the arguments and the client's figures are left out on purpose.
+      this.logger.log(
+        JSON.stringify({
+          event: 'ai_call',
+          request_id: requestId,
+          prompt_version: PROMPT_VERSION,
+          'gen_ai.provider.name': provider.name,
+          'gen_ai.request.model': provider.model,
+          'gen_ai.response.model': reply?.model ?? null,
+          'gen_ai.usage.input_tokens': reply?.inputTokens ?? null,
+          'gen_ai.usage.output_tokens': reply?.outputTokens ?? null,
+          // A name the model made up could contain anything, so it is not copied.
+          tools_called:
+            reply?.toolCalls.map(({ name }) => (KNOWN_TOOLS.includes(name) ? name : 'unknown')) ?? [],
+          cost_usd: reply ? (reply.costUsd ?? 0) : null,
+          price_basis: 'free tier',
+          key_slot: slot.alias,
+          attempt,
+          duration_ms: Date.now() - startedAt,
+          outcome,
+          http_status: status ?? null,
+        }),
+      );
+    try {
+      const reply = await callProvider(
+        { ...request, provider: provider.name, model: provider.model, apiKey: slot.apiKey },
+        AbortSignal.any([signal, timeout.signal]),
+      );
+      log('ok', reply);
+      return reply;
+    } catch (error) {
+      if (signal.aborted) {
+        log('cancelled');
+        throw new RequestCancelled();
+      }
+      if (!(error instanceof ProviderFailure)) throw error;
+      log(error.kind, undefined, error.status);
+      return error;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}
