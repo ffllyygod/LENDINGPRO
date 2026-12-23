@@ -18,8 +18,8 @@ import type {
 
 /**
  * Asks a real model the evaluation questions through the production service and
- * compares its answers with fixed expected data. Run with `npm run eval`, or
- * `npm run eval -- held-out`. Add `--save` to keep the result.
+ * compares its answers with fixed expected data. Run with `npm run eval`, and
+ * add `-- held-out` or `-- review` for the other sets. `--save` keeps the result.
  */
 interface EvalCase {
   id: string;
@@ -31,6 +31,8 @@ interface EvalCase {
   /** Maximum, binding limit, and the change from the same lender's starting amount. */
   rows?: Record<string, [maximum: number, limit: string, change?: number]>;
   facts?: Record<string, number>;
+  /** Text the reader must be able to see in the answer or its notes. */
+  says?: string[];
 }
 
 const DOCS = new URL('../../../../docs/', import.meta.url);
@@ -70,9 +72,12 @@ const same = (actual: string | number | null | undefined, expected: number | str
 
 /** Lists every difference from the expected data. An empty list is a pass. */
 function problems(expected: EvalCase, answer: AskResponse, baseline: CalculationResponse): string[] {
-  const found: string[] = [];
   const kinds = [expected.kind].flat();
   if (!kinds.includes(answer.kind)) return [`answered as ${answer.kind}, expected ${kinds.join(' or ')}`];
+  const visible = [...answer.answer, ...answer.notes].join(' ');
+  const found = (expected.says ?? [])
+    .filter((text) => !visible.includes(text))
+    .map((text) => `never said "${text}"`);
   if (!expected.rows) {
     if (answer.lenders.length > 0 || answer.variant) found.push('gave figures');
     return found;
@@ -109,8 +114,8 @@ function problems(expected: EvalCase, answer: AskResponse, baseline: Calculation
 }
 
 async function main(): Promise<void> {
-  const heldOut = process.argv.includes('held-out');
-  const cases = JSON.parse(read(heldOut ? 'evals-held-out.json' : 'evals.json')) as EvalCase[];
+  const set = ['held-out', 'review'].find((name) => process.argv.includes(name)) ?? 'main';
+  const cases = JSON.parse(read(set === 'main' ? 'evals.json' : `evals-${set}.json`)) as EvalCase[];
   const app = await NestFactory.createApplicationContext(AppModule, { logger: ['error', 'warn'] });
   const assistant = app.get(AssistantService);
   const calculations = app.get(CalculationService);
@@ -147,7 +152,7 @@ async function main(): Promise<void> {
   const passed = results.filter((result) => result.passed).length;
   const times = results.map((result) => result.ms).sort((a, b) => a - b);
   const summary = {
-    set: heldOut ? 'held-out' : 'main',
+    set,
     date: new Date().toISOString(),
     promptVersion: PROMPT_VERSION,
     models: [...new Set(results.map((result) => result.model))],

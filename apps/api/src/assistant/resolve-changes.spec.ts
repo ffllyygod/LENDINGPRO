@@ -1,3 +1,4 @@
+import { Decimal } from 'decimal.js';
 import { describe, expect, it } from 'vitest';
 import { CASE_1, CASE_2 } from '../../test/fixtures.ts';
 import type { ScenarioInputs } from '../contracts.ts';
@@ -104,18 +105,6 @@ describe('changes the question does not support', () => {
     }
   });
 
-  it('asks about weekly, or yearly amounts for a monthly input', () => {
-    expect(
-      patchOf(test('Rent goes up $50 a week', { changes: [change('rentMonthly', 'increase_by', 50)] })),
-    ).toBe('period_unclear');
-    expect(
-      patchOf(test('Net income of $180,000 a year', { changes: [change('netMonthly', 'set', 180000)] })),
-    ).toBe('period_unclear');
-    expect(
-      patchOf(test('Gross income of $15,000 a month', { changes: [change('grossAnnual', 'set', 15000)] })),
-    ).toBe('period_unclear');
-  });
-
   it('refuses a result the form would refuse', () => {
     const result = test('Cut card limits by $50,000', {
       changes: [change('cardLimits', 'decrease_by', 50000)],
@@ -186,7 +175,7 @@ describe('notes', () => {
     const result = test('Could they borrow $1m if card limits were $5,000?', {
       changes: [change('cardLimits', 'set', 5000)],
     });
-    expect(result).toMatchObject({ ok: true, notes: [{ type: 'number_unused', amount: '1000000' }] });
+    expect(result).toMatchObject({ ok: true, goal: new Decimal(1000000) });
   });
 
   it('changes the applicant type only when the question mentions it', () => {
@@ -207,16 +196,56 @@ describe('notes', () => {
 
 // Found by an independent review. Each used to change the wrong amount, or drop part of the question.
 describe('phrases that once gave a wrong answer', () => {
+  // Expected amounts worked out by hand with 52 weeks, 26 fortnights and 12 months a year.
+  it.each<[string, Change, Record<string, string>]>([
+    [
+      'What if net income was $24,000 more a year?',
+      change('netMonthly', 'increase_by', 24000),
+      { netMonthly: '14800' },
+    ],
+    ['What if they earned $120k net a year?', change('netMonthly', 'set', 120000), { netMonthly: '10000' }],
+    [
+      'What if they earned $120,000 after tax per year?',
+      change('netMonthly', 'set', 120000),
+      { netMonthly: '10000' },
+    ],
+    ['What if rent was $60 more a week?', change('rentMonthly', 'increase_by', 60), { rentMonthly: '2660' }],
+    ['What if rent was $600/wk?', change('rentMonthly', 'set', 600), { rentMonthly: '2600' }],
+    ['What if rent was $600 p/w?', change('rentMonthly', 'set', 600), { rentMonthly: '2600' }],
+    ['Set rent to $600 p.f.', change('rentMonthly', 'set', 600), { rentMonthly: '1300' }],
+    ['Rent is $600 every other week', change('rentMonthly', 'set', 600), { rentMonthly: '1300' }],
+    [
+      'What if I receive $600 rent every 14 days?',
+      change('rentMonthly', 'set', 600),
+      { rentMonthly: '1300' },
+    ],
+    [
+      'What if living expenses fell to $1,200 a fortnight?',
+      change('livingMonthly', 'set', 1200),
+      { livingMonthly: '2600' },
+    ],
+    [
+      'What if they earned $1,000 more a month before tax?',
+      change('grossAnnual', 'increase_by', 1000),
+      { grossAnnual: '172000' },
+    ],
+  ])('converts the period: %s', (question, proposed, expected) => {
+    const result = test(question, { changes: [proposed] });
+    expect(patchOf(result)).toEqual(expected);
+    expect(result).toMatchObject({ notes: [{ type: 'converted' }] });
+  });
+
+  it('keeps a new weekly amount as it was asked, so the form can show it', () => {
+    const result = test('Make rent $600 a week', { changes: [change('rentMonthly', 'set', 600)] });
+    expect(result).toMatchObject({ inputs: { enteredAs: { rentMonthly: { amount: '600', per: 'week' } } } });
+  });
+
   it.each<[string, Change]>([
-    ['What if net income was $20,000 more a year?', change('netMonthly', 'increase_by', 20000)],
-    ['What if they earned $120k net a year?', change('netMonthly', 'set', 120000)],
-    ['What if they earned $120,000 after tax per year?', change('netMonthly', 'set', 120000)],
-    ['What if rent was $50 more a week?', change('rentMonthly', 'increase_by', 50)],
-    ['What if rent was $600/wk?', change('rentMonthly', 'set', 600)],
-    ['What if rent was $600 p/w?', change('rentMonthly', 'set', 600)],
-    ['What if net income was 150k a yr?', change('netMonthly', 'set', 150000)],
     ['What if rent was $12,000 a quarter?', change('rentMonthly', 'set', 12000)],
-    ['What if they earned $1,000 more a month before tax?', change('grossAnnual', 'increase_by', 1000)],
+    ['What if net income was $3,500 biweekly?', change('netMonthly', 'set', 3500)],
+    ['What if they get $6,500 net twice a month?', change('netMonthly', 'set', 6500)],
+    ['What if my rental income drops by $200 every two years?', change('rentMonthly', 'decrease_by', 200)],
+    ['What if net income was $3,500 every three weeks?', change('netMonthly', 'set', 3500)],
   ])('asks about the period: %s', (question, proposed) => {
     expect(patchOf(test(question, { changes: [proposed] }))).toBe('period_unclear');
   });
@@ -371,5 +400,238 @@ describe('phrases that once gave a wrong answer', () => {
   it('asks for an amount when a percentage would do nothing', () => {
     const changes = [change('rentMonthly', 'increase_by_percent', 10)];
     expect(patchOf(test('What if rent rose 10%?', { changes }, CASE_1))).toBe('percent_of_zero');
+  });
+});
+
+// Found by two later reviews. The model's choices below are the ones that got through.
+describe('choices that do not match the question', () => {
+  const paidOff = { repaymentsMonthly: '0', loanBalances: '0' };
+
+  it.each<[string, Partial<CalculateArguments>, Record<string, string>]>([
+    [
+      'Set my existing loan repayments to $0 for a payment holiday. Leave the balance unchanged.',
+      { changes: [change('repaymentsMonthly', 'set', 0)] },
+      { repaymentsMonthly: '0' },
+    ],
+    [
+      'Reduce my existing loan balance to $0, keeping my current monthly repayments.',
+      { changes: [change('loanBalances', 'set', 0)] },
+      { loanBalances: '0' },
+    ],
+    [
+      'What if loan payments fell to $0 and the loan balance stayed at $25,000?',
+      { changes: [change('repaymentsMonthly', 'set', 0)] },
+      { repaymentsMonthly: '0' },
+    ],
+    ['What if they had no loan repayments?', { pay_off_existing_loans: true }, { repaymentsMonthly: '0' }],
+    [
+      'What if they pay off the car loan and keep their credit cards?',
+      { pay_off_existing_loans: true },
+      paidOff,
+    ],
+  ])('changes one part of a loan only: %s', (question, args, expected) => {
+    expect(patchOf(test(question, args))).toEqual(expected);
+  });
+
+  it.each([
+    'What if I paid off one of my two existing loans?',
+    'What if they pay off the car loan and they also have a mortgage?',
+    'What if they paid off the car loan but still have another loan?',
+    'What if loan payments fell to $0 and the loan balance stayed at $25,000?',
+  ])('asks when other debt remains: %s', (question) => {
+    const both = [change('repaymentsMonthly', 'set', 0), change('loanBalances', 'set', 0)];
+    expect(patchOf(test(question, { changes: both }))).toBe('part_of_loan');
+  });
+
+  it.each<[string, Change, Record<string, string> | string]>([
+    ['What if my loan term was 24 months?', change('termYears', 'set', 24), { termYears: '2' }],
+    ['What if my loan term was 24 months?', change('termYears', 'set', 2), { termYears: '2' }],
+    ['What if the new loan has a 240-month term?', change('termYears', 'set', 240), { termYears: '20' }],
+    ['Cut the loan term by 24 months', change('termYears', 'decrease_by', 24), { termYears: '28' }],
+    ['What if I reduced the loan term by 6 months?', change('termYears', 'decrease_by', 6), 'whole_years'],
+    ['What if the term was 18 months?', change('termYears', 'set', 18), 'whole_years'],
+  ])('never reads months as years: %s', (question, proposed, expected) => {
+    expect(patchOf(test(question, { changes: [proposed] }))).toEqual(expected);
+  });
+
+  it.each<[string, Change]>([
+    ['What if net monthly income is -$1,500?', change('netMonthly', 'set', 1500)],
+    ['What if living expenses were -500?', change('livingMonthly', 'set', -500)],
+    ['What if total credit card limits are negative $5,000?', change('cardLimits', 'set', 5000)],
+  ])('refuses a negative amount: %s', (question, proposed) => {
+    expect(patchOf(test(question, { changes: [proposed] }))).toBe('negative_amount');
+  });
+
+  it('explains that an amount is too large, instead of failing', () => {
+    const result = test('What if net income was $99 trillion?', {
+      changes: [change('netMonthly', 'set', 99e12)],
+    });
+    expect(result).toMatchObject({ ok: false, reason: 'not_allowed' });
+  });
+
+  it('never swaps two amounts', () => {
+    const question = 'Set my monthly rental income to $5,000 and card limits to $1,000.';
+    const right = [change('rentMonthly', 'set', 5000), change('cardLimits', 'set', 1000)];
+    const swapped = [change('rentMonthly', 'set', 1000), change('cardLimits', 'set', 5000)];
+    expect(patchOf(test(question, { changes: right }))).toEqual({ rentMonthly: '5000', cardLimits: '1000' });
+    expect(patchOf(test(question, { changes: swapped }))).toBe('part_unmatched');
+  });
+
+  it('uses the same number twice when the question does', () => {
+    expect(
+      patchOf(
+        test('Set my monthly rental income to $5,000 and my monthly living expenses to $5,000.', {
+          changes: [change('rentMonthly', 'set', 5000), change('livingMonthly', 'set', 5000)],
+        }),
+      ),
+    ).toEqual({ rentMonthly: '5000', livingMonthly: '5000' });
+    expect(
+      patchOf(
+        test('If my rent went up by 10% and my gross income also went up by 10%, who wins?', {
+          changes: [
+            change('rentMonthly', 'increase_by_percent', 10),
+            change('grossAnnual', 'increase_by_percent', 10),
+          ],
+        }),
+      ),
+    ).toEqual({ rentMonthly: '2640', grossAnnual: '176000' });
+  });
+
+  it.each<[string, Partial<CalculateArguments>]>([
+    [
+      'What if we set the card limit to $5,000 and have no rental income?',
+      { changes: [change('cardLimits', 'set', 5000)] },
+    ],
+    ['What if they close all cards and pay off the car loan?', { pay_off_existing_loans: true }],
+    [
+      'What if they closed all cards and paid off the car loan?',
+      { changes: [change('cardLimits', 'set', 0)] },
+    ],
+    [
+      'What if they closed all cards but kept the car loan?',
+      { changes: [change('cardLimits', 'set', 0), change('loanBalances', 'set', 0)] },
+    ],
+  ])('does not drop or add a part: %s', (question, args) => {
+    expect(patchOf(test(question, args))).toMatch(/part_unmatched|part_of_loan|change_unclear/);
+  });
+
+  it('leaves alone what the question says not to change', () => {
+    const question = 'Do not change my credit card limit to $5,000. How much rental income counts?';
+    expect(patchOf(test(question, { changes: [change('cardLimits', 'set', 5000)] }))).toBe('change_unclear');
+  });
+
+  it('questions an increase to a lower amount', () => {
+    const question = 'What happens if I increase my credit card limit to $5,000?';
+    expect(patchOf(test(question, { changes: [change('cardLimits', 'set', 5000)] }))).toBe('to_or_by');
+  });
+
+  it.each<[string, Partial<CalculateArguments>, string]>([
+    [
+      'What if they got divorced and the card limit fell to $5,000?',
+      { changes: [change('cardLimits', 'set', 5000)] },
+      'who_applies',
+    ],
+    [
+      'What if they separate and net income falls to $8,000?',
+      { changes: [change('netMonthly', 'set', 8000)] },
+      'who_applies',
+    ],
+    [
+      'What if they retire and rent rises by $500 a month?',
+      { changes: [change('rentMonthly', 'increase_by', 500)] },
+      'income_event',
+    ],
+    ['What if they lose their job?', {}, 'income_event'],
+    [
+      'What if they got a one-off $10,000 net bonus?',
+      { changes: [change('netMonthly', 'increase_by', 10000)] },
+      'one_off',
+    ],
+    ['What if they saved a $100,000 deposit?', {}, 'one_off'],
+    [
+      'What if childcare costs stop and rent rises by $500?',
+      { changes: [change('rentMonthly', 'increase_by', 500)] },
+      'part_unmatched',
+    ],
+  ])('asks about an event instead of ignoring it: %s', (question, args, reason) => {
+    expect(patchOf(test(question, args))).toBe(reason);
+  });
+
+  it('answers an event that the question gives figures for', () => {
+    expect(
+      patchOf(
+        test('What if they got divorced and the card limit fell to $5,000?', {
+          applicant_type: 'single',
+          changes: [change('cardLimits', 'set', 5000)],
+        }),
+      ),
+    ).toEqual({ applicantType: 'single', cardLimits: '5000' });
+    expect(
+      patchOf(
+        test('What if they retire and net income falls to $4,000?', {
+          changes: [change('netMonthly', 'set', 4000)],
+        }),
+      ),
+    ).toEqual({ netMonthly: '4000' });
+  });
+
+  it('says which income it left alone when who applies changes', () => {
+    const notesOf = (question: string, changes: Change[]) => {
+      const result = test(question, { applicant_type: 'single', changes });
+      return result.ok && result.notes.map((note) => note.type);
+    };
+    expect(notesOf('What if they applied alone?', [])).toEqual(['income_unchanged']);
+    expect(
+      notesOf('What if I applied alone and received $8,000 net a month?', [
+        change('netMonthly', 'set', 8000),
+      ]),
+    ).toEqual(['gross_unchanged']);
+    expect(
+      notesOf('What if they apply without the wife, net pay $7,000, gross $90,000?', [
+        change('netMonthly', 'set', 7000),
+        change('grossAnnual', 'set', 90000),
+      ]),
+    ).toEqual([]);
+  });
+
+  it.each<[string, Change, Record<string, string>]>([
+    [
+      'Take-home pay up to fourteen thousand a month?',
+      change('netMonthly', 'set', 14000),
+      { netMonthly: '14000' },
+    ],
+    [
+      'What if card limits were eleven thousand?',
+      change('cardLimits', 'set', 11000),
+      { cardLimits: '11000' },
+    ],
+    [
+      'What if they earned a hundred and seventy thousand gross?',
+      change('grossAnnual', 'set', 170000),
+      { grossAnnual: '170000' },
+    ],
+    [
+      'What if net income was five thousand five hundred a month?',
+      change('netMonthly', 'set', 5500),
+      { netMonthly: '5500' },
+    ],
+  ])('reads amounts in words: %s', (question, proposed, expected) => {
+    expect(patchOf(test(question, { changes: [proposed] }))).toEqual(expected);
+  });
+
+  it('tests a change and a goal together', () => {
+    expect(
+      test('Could I borrow $950k if I paid off my car loan?', { pay_off_existing_loans: true }),
+    ).toMatchObject({ ok: true, goal: new Decimal(950000), inputs: paidOff });
+  });
+
+  it('accepts the sale of the investment property as no rent', () => {
+    expect(
+      patchOf(
+        test('What if they sell the investment property and net income goes to $14,000?', {
+          changes: [change('rentMonthly', 'set', 0), change('netMonthly', 'set', 14000)],
+        }),
+      ),
+    ).toEqual({ rentMonthly: '0', netMonthly: '14000' });
   });
 });

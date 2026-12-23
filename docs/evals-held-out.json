@@ -172,7 +172,10 @@
         935000,
         "dti"
       ]
-    }
+    },
+    "says": [
+      "$5,660.01"
+    ]
   },
   {
     "id": "H08",
@@ -240,7 +243,30 @@
     "id": "H15",
     "caseId": 2,
     "question": "What if rent went up by $100 a week?",
-    "kind": "clarify"
+    "kind": "what_if",
+    "patch": {
+      "rentMonthly": "2833.33"
+    },
+    "rows": {
+      "A": [
+        935000,
+        "dti",
+        0
+      ],
+      "B": [
+        967000,
+        "servicing",
+        41000
+      ],
+      "C": [
+        935000,
+        "dti",
+        0
+      ]
+    },
+    "says": [
+      "52 weeks"
+    ]
   },
   {
     "id": "H16",
@@ -483,6 +509,9 @@
         935000,
         "dti"
       ]
-    }
+    },
+    "says": [
+      "compares total debt"
+    ]
   }
 ]

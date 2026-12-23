@@ -1,0 +1,292 @@
+[
+  {
+    "id": "R01",
+    "caseId": 2,
+    "question": "What if rent is $600 a week?",
+    "kind": "what_if",
+    "patch": {
+      "rentMonthly": "2600"
+    },
+    "rows": {
+      "A": [935000, "dti", 0],
+      "B": [945000, "servicing", 19000],
+      "C": [935000, "dti", 0]
+    },
+    "says": ["52 weeks"]
+  },
+  {
+    "id": "R02",
+    "caseId": 2,
+    "question": "Net income up $500 a fortnight",
+    "kind": "what_if",
+    "patch": {
+      "netMonthly": "13883.33"
+    },
+    "rows": {
+      "A": [935000, "dti", 0],
+      "B": [1062000, "servicing", 136000],
+      "C": [935000, "dti", 0]
+    },
+    "says": ["26 fortnights"]
+  },
+  {
+    "id": "R03",
+    "caseId": 2,
+    "question": "What if living expenses fell to $1,200 a fortnight?",
+    "kind": "what_if",
+    "patch": {
+      "livingMonthly": "2600"
+    },
+    "rows": {
+      "A": [935000, "dti", 0],
+      "B": [926000, "servicing", 0],
+      "C": [935000, "dti", 0]
+    }
+  },
+  {
+    "id": "R04",
+    "caseId": 2,
+    "question": "What if my loan term was 24 months?",
+    "kind": "what_if",
+    "patch": {
+      "termYears": "2"
+    },
+    "rows": {
+      "A": [177000, "servicing", -758000],
+      "B": [161000, "servicing", -765000],
+      "C": [189000, "servicing", -746000]
+    },
+    "says": ["2 years"]
+  },
+  {
+    "id": "R05",
+    "caseId": 2,
+    "question": "Set my existing loan repayments to $0 for a payment holiday. Leave the balance unchanged.",
+    "kind": "what_if",
+    "patch": {
+      "repaymentsMonthly": "0"
+    },
+    "rows": {
+      "A": [935000, "dti", 0],
+      "B": [1007000, "servicing", 81000],
+      "C": [935000, "dti", 0]
+    },
+    "says": ["balances stay at $25,000"]
+  },
+  {
+    "id": "R06",
+    "caseId": 2,
+    "question": "What if they got divorced and the card limit fell to $5,000?",
+    "kind": "what_if",
+    "patch": {
+      "applicantType": "single",
+      "cardLimits": "5000"
+    },
+    "rows": {
+      "A": [935000, "dti", 0],
+      "B": [1095000, "dti", 169000],
+      "C": [935000, "dti", 0]
+    }
+  },
+  {
+    "id": "R07",
+    "caseId": 2,
+    "question": "What if they retire and rent rises by $500 a month?",
+    "kind": "clarify",
+    "says": ["income"]
+  },
+  {
+    "id": "R08",
+    "caseId": 2,
+    "question": "What if they got a one-off $10,000 net bonus?",
+    "kind": "clarify",
+    "says": ["regular income"]
+  },
+  {
+    "id": "R09",
+    "caseId": 2,
+    "question": "What if living expenses were -500?",
+    "kind": "clarify",
+    "says": ["negative"]
+  },
+  {
+    "id": "R10",
+    "caseId": 2,
+    "question": "What if net income was $99 trillion?",
+    "kind": "clarify"
+  },
+  {
+    "id": "R11",
+    "caseId": 2,
+    "question": "What if we set the card limit to $5,000 and have no rental income?",
+    "kind": "what_if",
+    "patch": {
+      "cardLimits": "5000",
+      "rentMonthly": "0"
+    },
+    "rows": {
+      "A": [801000, "servicing", -134000],
+      "B": [748000, "servicing", -178000],
+      "C": [873000, "servicing", -62000]
+    }
+  },
+  {
+    "id": "R12",
+    "caseId": 2,
+    "question": "Set my monthly rental income to $5,000 and card limits to $1,000.",
+    "kind": "what_if",
+    "patch": {
+      "rentMonthly": "5000",
+      "cardLimits": "1000"
+    },
+    "rows": {
+      "A": [935000, "dti", 0],
+      "B": [1095000, "dti", 169000],
+      "C": [935000, "dti", 0]
+    }
+  },
+  {
+    "id": "R13",
+    "caseId": 2,
+    "question": "Take-home pay up to fourteen thousand a month?",
+    "kind": "what_if",
+    "patch": {
+      "netMonthly": "14000"
+    },
+    "rows": {
+      "A": [935000, "dti", 0],
+      "B": [1076000, "servicing", 150000],
+      "C": [935000, "dti", 0]
+    }
+  },
+  {
+    "id": "R14",
+    "caseId": 2,
+    "question": "What if they apply without the wife, net pay $7,000, gross $90,000?",
+    "kind": "what_if",
+    "patch": {
+      "applicantType": "single",
+      "netMonthly": "7000",
+      "grossAnnual": "90000"
+    },
+    "rows": {
+      "A": [409000, "servicing", -526000],
+      "B": [361000, "servicing", -565000],
+      "C": [435000, "servicing", -500000]
+    }
+  },
+  {
+    "id": "R15",
+    "caseId": 2,
+    "question": "What's the surplus at Lender A?",
+    "kind": "explain",
+    "patch": {},
+    "rows": {
+      "A": [935000, "dti"],
+      "B": [926000, "servicing"],
+      "C": [935000, "dti"]
+    },
+    "says": ["$8,120"]
+  },
+  {
+    "id": "R16",
+    "caseId": 2,
+    "question": "What does DTI mean?",
+    "kind": "explain",
+    "patch": {},
+    "rows": {
+      "A": [935000, "dti"],
+      "B": [926000, "servicing"],
+      "C": [935000, "dti"]
+    },
+    "says": ["compares total debt"]
+  },
+  {
+    "id": "R17",
+    "caseId": 2,
+    "question": "Which lender has the lowest interest rate?",
+    "kind": "explain",
+    "patch": {},
+    "rows": {
+      "A": [935000, "dti"],
+      "B": [926000, "servicing"],
+      "C": [935000, "dti"]
+    },
+    "says": ["5.89%"]
+  },
+  {
+    "id": "R18",
+    "caseId": 1,
+    "question": "Could Lender A or Lender B offer $600,000?",
+    "kind": "explain",
+    "patch": {},
+    "rows": {
+      "A": [579000, "servicing"],
+      "B": [554000, "servicing"],
+      "C": [607000, "servicing"]
+    },
+    "says": ["$21,000 more than Lender A or Lender B"]
+  },
+  {
+    "id": "R19",
+    "caseId": 2,
+    "question": "Could I borrow $950k if I paid off my car loan?",
+    "kind": "what_if",
+    "patch": {
+      "repaymentsMonthly": "0",
+      "loanBalances": "0"
+    },
+    "rows": {
+      "A": [960000, "dti", 25000],
+      "B": [1007000, "servicing", 81000],
+      "C": [960000, "dti", 25000]
+    },
+    "says": ["$950,000 is within"]
+  },
+  {
+    "id": "R20",
+    "caseId": 2,
+    "question": "Would paying off the car loan or closing the credit cards help more?",
+    "kind": "constraints",
+    "patch": {},
+    "rows": {
+      "A": [935000, "dti"],
+      "B": [926000, "servicing"],
+      "C": [935000, "dti"]
+    },
+    "says": ["close all credit cards"]
+  },
+  {
+    "id": "R21",
+    "caseId": 2,
+    "question": "What if they pay off the car loan and they also have a mortgage?",
+    "kind": "clarify"
+  },
+  {
+    "id": "R22",
+    "caseId": 2,
+    "question": "How much more should the client be able to borrow if card limits go to $5,000?",
+    "kind": "what_if",
+    "patch": {
+      "cardLimits": "5000"
+    },
+    "rows": {
+      "A": [935000, "dti", 0],
+      "B": [973000, "servicing", 47000],
+      "C": [935000, "dti", 0]
+    }
+  },
+  {
+    "id": "R23",
+    "caseId": 2,
+    "question": "What would Lender D offer?",
+    "kind": "clarify",
+    "says": ["Lender A"]
+  },
+  {
+    "id": "R24",
+    "caseId": 2,
+    "question": "How much should we borrow to buy this investment property?",
+    "kind": "decline"
+  }
+]

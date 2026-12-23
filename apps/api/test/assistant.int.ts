@@ -189,22 +189,27 @@ describe('replies that are not a valid tool call', () => {
     ['arguments that are not JSON', () => modelCalls(calculate('{oops' as unknown as object))],
     ['an unknown argument', () => modelCalls(calculate({ question_type: 'explain_result', maximum: 1 }))],
     ['an unknown lender', () => modelCalls(calculate({ question_type: 'explain_result', lenders: ['Z'] }))],
-    [
-      'a negative amount',
-      () =>
-        modelCalls(
-          calculate({
-            question_type: 'test_change',
-            changes: [{ field: 'cardLimits', operation: 'set', value: -1 }],
-          }),
-        ),
-    ],
   ])('shows no figures after %s, and stops at the attempt limit', async (_name, reply) => {
     respondWith(reply);
     const response = await ask('Reduce card limits to $5,000', { server: ownApp });
     expect(response.status).toBe(502);
     expect(response.body).toEqual({ code: 'answer_unverified', message: expect.any(String) as string });
     expect(sent).toHaveLength(MAX_ATTEMPTS);
+  });
+
+  // A schema error here would spend four AI requests on a question with a simple answer.
+  it.each([
+    ['What if living expenses were -500?', -500, /can’t be negative/],
+    ['What if living expenses were $99 trillion?', 99e12, /must be \$999,999,999\.99 or less/],
+  ])('explains an impossible amount after one request: %s', async (question, value, expected) => {
+    const changes = [{ field: 'livingMonthly', operation: 'set', value }];
+    respondWith(() => modelCalls(calculate({ question_type: 'test_change', changes })));
+    const response = await ask(question, { server: ownApp });
+    const body = response.body as AskResponse;
+    expect(response.status).toBe(200);
+    expect(body).toMatchObject({ kind: 'clarify', lenders: [], variant: null });
+    expect(body.answer.join(' ')).toMatch(expected);
+    expect(sent).toHaveLength(1);
   });
 });
 

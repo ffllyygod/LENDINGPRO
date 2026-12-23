@@ -16,9 +16,16 @@ import {
   type RoutedReply,
 } from './provider-router.ts';
 import type { ToolCall } from './provider-client.ts';
-import { asksForAdvice, borrowingGoal, hideLenderNames, numberMentions } from './question.ts';
+import {
+  asksForAdvice,
+  asksForMeaning,
+  borrowingGoal,
+  hideLenderNames,
+  lifeEvents,
+  numberMentions,
+} from './question.ts';
 import { RateLimit } from '../common/rate-limit.ts';
-import { resolveChanges } from './resolve-changes.ts';
+import { fieldsNamed, resolveChanges } from './resolve-changes.ts';
 import {
   CALCULATE,
   type CalculateArguments,
@@ -117,11 +124,22 @@ export class AssistantService {
     const [call, ...extra] = reply.toolCalls;
     if (!call) throw unverified();
     const mentions = numberMentions(question);
+    const names = ruleSet.rules.map((rule) => rule.name);
+    const unknownLender = () =>
+      clarify('unknown_lender', mentions, new Intl.ListFormat('en-AU').format(names));
 
     if (call.name === RESPOND && extra.length === 0) {
       const { reason } = parse(respondArguments, call.arguments);
-      const declines = reason === 'personal_advice' || reason === 'unrelated' || reason === 'lender_rules';
-      return { tool: RESPOND, answer: declines ? decline(reason) : clarify(reason, mentions) };
+      if (reason === 'personal_advice') return { tool: RESPOND, answer: decline(reason) };
+      if (namesUnknownLender(question)) return { tool: RESPOND, answer: unknownLender() };
+      if (reason === 'unrelated' || reason === 'lender_rules') {
+        return { tool: RESPOND, answer: decline(reason) };
+      }
+      // "What if they lose their job?" deserves a better question than "I couldn't match that".
+      const known = mentions.some((mention) => mention.negative)
+        ? 'negative_amount'
+        : lifeEvents(question)[0];
+      return { tool: RESPOND, answer: clarify(known ?? reason, mentions) };
     }
     if (![call, ...extra].every((one) => one.name === CALCULATE || one.name === RESPOND)) throw unverified();
     // Advice is declined even when it is mixed with a factual question.
@@ -131,12 +149,8 @@ export class AssistantService {
     if (adviceCall || asksForAdvice(question)) return { tool: call.name, answer: decline('personal_advice') };
     if (extra.length > 0) return { tool: call.name, answer: clarify('one_question', mentions) };
 
-    const names = ruleSet.rules.map((rule) => rule.name);
     const proposal = parse(calculateArguments(names), call.arguments);
-    if (namesUnknownLender(question)) {
-      const known = new Intl.ListFormat('en-AU').format(names);
-      return { tool: CALCULATE, answer: clarify('unknown_lender', mentions, known) };
-    }
+    if (namesUnknownLender(question)) return { tool: CALCULATE, answer: unknownLender() };
 
     return { tool: CALCULATE, answer: this.calculate(proposal, question, baseline, ruleSet) };
   }
@@ -152,13 +166,21 @@ export class AssistantService {
 
     const run = (inputs: ScenarioInputs) => this.calculations.calculateWith(inputs, ruleSet);
     const isWhatIf = proposal.question_type === 'test_change' || resolved.changes.length > 0;
-    if (isWhatIf) return whatIf(baseline, run(resolved.inputs), resolved.changes, resolved.notes);
+    if (isWhatIf) {
+      return whatIf(baseline, run(resolved.inputs), resolved.changes, resolved.notes, resolved.goal);
+    }
     // The model picked the calculator, so run it again rather than reuse a figure.
     const fresh = run(baseline.inputs);
-    if (proposal.question_type === 'find_biggest_constraint') return constraints(fresh, run);
+    if (proposal.question_type === 'find_biggest_constraint') {
+      return constraints(fresh, run, fieldsNamed(question));
+    }
     const goal = borrowingGoal(question, numberMentions(question));
+    if (goal && proposal.topic === 'monthly_repayment') {
+      const isOnScreen = fresh.results.some((result) => goal.eq(result.maximum));
+      if (!isOnScreen) return clarify('repayment_amount', []);
+    }
     const keys = proposal.lenders?.map((name) => ruleSet.rules.find((rule) => rule.name === name)!.key);
-    return explain(fresh, keys, proposal.topic, goal);
+    return explain(fresh, keys, proposal.topic, goal, asksForMeaning(question));
   }
 
   /** All limits are checked before any provider is contacted. */
