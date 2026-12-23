@@ -56,12 +56,17 @@ const FIELD_TEXT: Record<InputField, { label: string; verb: 'goes' | 'go'; unit:
 /** "Credit card limits go from $15,000 to $5,000." */
 export function changeSentence({ field, from, to }: InputChange): string {
   const { label, verb, unit } = FIELD_TEXT[field];
-  const show = (value: string) => {
-    if (field === 'applicantType') return value === 'couple' ? 'a couple' : 'a single applicant';
-    return field === 'dependants' || field === 'termYears' ? value : money(value);
-  };
-  return `${label} ${verb} from ${show(from)} to ${show(to)}${unit}.`;
+  return `${label} ${verb} from ${show(field, from)} to ${show(field, to)}${unit}.`;
 }
+
+function show(field: InputField, value: string): string {
+  if (field === 'applicantType') return value === 'couple' ? 'a couple' : 'a single applicant';
+  return field === 'dependants' || field === 'termYears' ? value : money(value);
+}
+/** "$13,388 a month" */
+export const amountOf = (field: InputField, value: string) => show(field, value) + FIELD_TEXT[field].unit;
+/** "net income", for the middle of a sentence. */
+export const fieldName = (field: InputField) => FIELD_TEXT[field].label.toLowerCase();
 
 /** Why this lender's maximum is what it is, with the figures behind it. */
 export function limitSentence(result: LenderResult, inputs: ScenarioInputs): string {
@@ -104,6 +109,17 @@ export function limitSentence(result: LenderResult, inputs: ScenarioInputs): str
     `${name} is limited by the monthly budget: ${money(result.surplus)} is left each month, which can repay ` +
     `${wholeMoney(result.servicingLimit)} at its ${percent(result.assessmentRateBp)} test rate over ${years(inputs.termYears)}. ` +
     `DTI would allow ${wholeMoney(result.dtiLimit)}.`
+  );
+}
+
+/** "Lender A and Lender C are limited by debt-to-income (DTI): 6 times…" */
+export function sharedDtiSentence(results: readonly LenderResult[], inputs: ScenarioInputs): string {
+  const { maxDtiMultiple, dtiLimit } = results[0]!;
+  const owed = Number(inputs.loanBalances) === 0 ? '' : `, less ${money(inputs.loanBalances)} already owed`;
+  return (
+    `${list(results.map((result) => result.lenderName))} are limited by debt-to-income (DTI): ` +
+    `${new Decimal(maxDtiMultiple).toFixed()} times the ${money(inputs.grossAnnual)} gross income${owed}, is ` +
+    `${wholeMoney(dtiLimit)}. Their monthly budgets alone would support more.`
   );
 }
 

@@ -64,7 +64,7 @@ describe('POST /api/assistant/questions', () => {
       modelCalls(
         calculate({
           question_type: 'test_change',
-          changes: [{ field: 'cardLimits', operation: 'set', value: 5000 }],
+          changes: [{ field: 'cardLimits', operation: 'set', value: 5000, quote: 'card limits to $5,000' }],
         }),
       ),
     );
@@ -82,6 +82,76 @@ describe('POST /api/assistant/questions', () => {
       trace: { tool: 'calculate_borrowing_power' },
     });
     expect(JSON.stringify(body)).not.toContain('9,999,999');
+  });
+
+  describe('after another question', () => {
+    const cardChange = {
+      question_type: 'test_change',
+      changes: [{ field: 'cardLimits', operation: 'set', value: 5000, quote: 'card limits to $5,000' }],
+    };
+    const first = 'Reduce card limits to $5,000';
+    const askSecond = async (question: string, args: object) => {
+      respondWith(() => modelCalls(calculate(cardChange)));
+      const { continuesFrom } = (await ask(first).set('X-Forwarded-For', '203.0.113.151'))
+        .body as AskResponse;
+      respondWith(() => modelCalls(calculate(args)));
+      const previous = { question: first, answered: true, inputs: continuesFrom };
+      return (await ask(question, { body: { previous } }).set('X-Forwarded-For', '203.0.113.151'))
+        .body as AskResponse;
+    };
+
+    it('continues from the last answer and says so', async () => {
+      const body = await askSecond('And what about just Lender B?', {
+        question_type: 'test_change',
+        follows_on: true,
+        lenders: ['Lender B'],
+      });
+      expect(body.changes).toEqual([{ field: 'cardLimits', from: '15000', to: '5000' }]);
+      expect(body.answer.join(' ')).toContain('Lender B gains $47,000, to $973,000.');
+      expect(body.notes).toContain('This keeps the change from your earlier question.');
+      expect(sent.at(-1)!.body).toContain('Previous question (answered): Reduce card limits to $5,000');
+    });
+
+    it('starts again from the screen for a new question, and says so', async () => {
+      const body = await askSecond('Why does Lender B offer less?', { question_type: 'explain_result' });
+      expect(body).toMatchObject({ kind: 'explain', changes: [], variant: null });
+      expect(body.notes.join(' ')).toContain('without the change from your last question');
+    });
+
+    it('checks the earlier details like any other input', async () => {
+      const previous = { question: first, answered: true, inputs: { ...CASE_2, netMonthly: '-1' } };
+      const response = await ask('And for B?', { body: { previous } }).set(
+        'X-Forwarded-For',
+        '203.0.113.152',
+      );
+      expect([response.status, (response.body as { code: string }).code]).toEqual([400, 'invalid_input']);
+    });
+  });
+
+  it('works backwards from a loan amount', async () => {
+    const args = { question_type: 'work_backwards', target_loan: 1_000_000, lenders: ['Lender B'] };
+    respondWith(() => modelCalls(calculate(args)));
+    const body = (
+      await ask('What must they earn to borrow $1 million from Lender B?').set(
+        'X-Forwarded-For',
+        '203.0.113.152',
+      )
+    ).body as AskResponse;
+    expect(body.answer).toEqual([
+      'For $1,000,000 from Lender B, net income must be at least $13,388 a month, $588 more than now, and gross income of $160,000 a year is already enough.',
+    ]);
+    expect(body).toMatchObject({
+      kind: 'target',
+      variant: null,
+      trace: { tool: 'calculate_borrowing_power' },
+    });
+    expect(body.targets[0]!.needs[0]).toEqual({
+      field: 'netMonthly',
+      current: '12800',
+      isEnough: false,
+      needed: '13388',
+      change: '588',
+    });
   });
 
   it('sends the provider the question and lender names, but no client figures', async () => {
@@ -170,7 +240,15 @@ describe('POST /api/assistant/questions', () => {
         modelCalls(calculate({ question_type: 'explain_result', lenders: ['Lender B Plus'] })),
       );
       expect((await askNow('Why is Lender B Plus lower?')).kind).toBe('explain');
-      const changes = [{ field: 'cardLimits', operation: 'set', value: 5000 }];
+      const changes = [
+        // The model sees the real name, so its quote can contain it.
+        {
+          field: 'cardLimits',
+          operation: 'set',
+          value: 5000,
+          quote: 'card limits dropped to $5,000 for Bank 24',
+        },
+      ];
       respondWith(() => modelCalls(calculate({ question_type: 'test_change', changes })));
       expect((await askNow('What if card limits dropped to $5,000 for Bank 24?')).kind).toBe('what_if');
     });
@@ -202,7 +280,7 @@ describe('replies that are not a valid tool call', () => {
     ['What if living expenses were -500?', -500, /can’t be negative/],
     ['What if living expenses were $99 trillion?', 99e12, /must be \$999,999,999\.99 or less/],
   ])('explains an impossible amount after one request: %s', async (question, value, expected) => {
-    const changes = [{ field: 'livingMonthly', operation: 'set', value }];
+    const changes = [{ field: 'livingMonthly', operation: 'set', value, quote: question }];
     respondWith(() => modelCalls(calculate({ question_type: 'test_change', changes })));
     const response = await ask(question, { server: ownApp });
     const body = response.body as AskResponse;

@@ -1,0 +1,20 @@
+{
+  "set": "broker",
+  "date": "2026-12-23T15:45:29.478Z",
+  "promptVersion": "ask-5",
+  "models": [
+    "NVIDIA private/nvidia/nemotron-3.5-super-120b-a12b"
+  ],
+  "passed": 17,
+  "total": 18,
+  "medianMs": 2058,
+  "slowestMs": 10371,
+  "failures": [
+    {
+      "id": "B17",
+      "problems": [
+        "answered as clarify, expected explain"
+      ]
+    }
+  ]
+}

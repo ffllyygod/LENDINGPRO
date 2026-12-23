@@ -2,6 +2,7 @@ import 'dotenv/config';
 import 'reflect-metadata';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { isDeepStrictEqual } from 'node:util';
 import { NestFactory } from '@nestjs/core';
 import { Decimal } from 'decimal.js';
 import { AppModule } from '../app.module.ts';
@@ -13,17 +14,20 @@ import type {
   AskResponse,
   CalculationResponse,
   LenderResult,
+  PreviousQuestion,
   ScenarioInputs,
 } from '../contracts.ts';
 
 /**
  * Asks a real model the evaluation questions through the production service and
  * compares its answers with fixed expected data. Run with `npm run eval`, and
- * add `-- held-out` or `-- review` for the other sets. `--save` keeps the result.
+ * add `-- held-out`, `-- review` or `-- broker` for the other sets. `--save` keeps the result.
  */
 interface EvalCase {
   id: string;
   caseId: number;
+  /** Asked first, so that the question continues from its answer. */
+  after?: string;
   question: string;
   /** Several kinds are listed when more than one is a fair reading. */
   kind: AnswerKind | AnswerKind[];
@@ -31,6 +35,10 @@ interface EvalCase {
   /** Maximum, binding limit, and the change from the same lender's starting amount. */
   rows?: Record<string, [maximum: number, limit: string, change?: number]>;
   facts?: Record<string, number>;
+  /** For a target loan: the amount each lender needs. */
+  targets?: Record<string, Record<string, number>>;
+  /** The answer has figures, but which ones is open. */
+  figures?: boolean;
   /** Text the reader must be able to see in the answer or its notes. */
   says?: string[];
 }
@@ -78,7 +86,17 @@ function problems(expected: EvalCase, answer: AskResponse, baseline: Calculation
   const found = (expected.says ?? [])
     .filter((text) => !visible.includes(text))
     .map((text) => `never said "${text}"`);
-  if (!expected.rows) {
+  if (expected.targets) {
+    const needed = Object.fromEntries(
+      answer.targets.map(({ lenderKey, needs }) => [
+        lenderKey,
+        Object.fromEntries(needs.map((need) => [need.field, Number(need.needed)])),
+      ]),
+    );
+    if (!isDeepStrictEqual(needed, expected.targets)) found.push(`needs were ${JSON.stringify(needed)}`);
+  }
+  if (!expected.rows || answer.kind === 'clarify') {
+    if (expected.figures || expected.targets) return found;
     if (answer.lenders.length > 0 || answer.variant) found.push('gave figures');
     return found;
   }
@@ -114,7 +132,7 @@ function problems(expected: EvalCase, answer: AskResponse, baseline: Calculation
 }
 
 async function main(): Promise<void> {
-  const set = ['held-out', 'review'].find((name) => process.argv.includes(name)) ?? 'main';
+  const set = ['held-out', 'review', 'broker'].find((name) => process.argv.includes(name)) ?? 'main';
   const cases = JSON.parse(read(set === 'main' ? 'evals.json' : `evals-${set}.json`)) as EvalCase[];
   const app = await NestFactory.createApplicationContext(AppModule, { logger: ['error', 'warn'] });
   const assistant = app.get(AssistantService);
@@ -130,10 +148,19 @@ async function main(): Promise<void> {
     let found: string[];
     let shown = '';
     try {
+      // A fresh session each time, so our own limit on users does not apply.
+      const asker = { session: one.id, address: one.id, signal: new AbortController().signal };
+      const request = { inputs, rulesVersion: baseline.rulesVersion };
+      let previous: PreviousQuestion | undefined;
+      if (one.after) {
+        const first = await assistant.ask({ ...request, question: one.after }, asker);
+        const answered = first.kind !== 'clarify';
+        previous = { question: one.after, answered, inputs: first.continuesFrom };
+        await sleep(GAP_MS);
+      }
       const answer = await assistant.ask(
-        { question: one.question, inputs, rulesVersion: baseline.rulesVersion },
-        // A fresh session each time, so our own limit on users does not apply.
-        { session: one.id, address: one.id, signal: new AbortController().signal },
+        { ...request, question: one.question, ...(previous && { previous }) },
+        asker,
       );
       model = `${answer.trace.provider} ${answer.trace.model}`;
       found = problems(one, answer, baseline);

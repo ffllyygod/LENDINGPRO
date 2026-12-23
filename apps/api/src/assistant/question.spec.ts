@@ -1,11 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  asksForAdvice,
-  hideLenderNames,
-  numberMentions,
-  saysCardBalancePaid,
-  saysLoansCleared,
-} from './question.ts';
+import { asksForAdvice, hideLenderNames, numberMentions } from './question.ts';
 
 const read = (question: string) =>
   numberMentions(question).map(({ value, percent, meaning, direction, period }) => [
@@ -61,27 +55,7 @@ describe('numberMentions', () => {
   });
 });
 
-describe('phrases that change the meaning', () => {
-  it.each([
-    ['What if they paid off the car loan?', true],
-    ['What if they paid the car loan off?', true],
-    ['What if they had no debts?', true],
-    ['What if the car loan was gone?', true],
-    ['Does the car loan matter?', false],
-    ['What if they closed their cards?', false],
-  ])('loans cleared: %s', (question, expected) => {
-    expect(saysLoansCleared(question)).toBe(expected);
-  });
-
-  it.each([
-    ['What if they paid off their credit cards?', true],
-    ['What if they paid off and closed their credit cards?', false],
-    ['What if they paid off the car loan?', false],
-    ['Reduce card limits to $5,000', false],
-  ])('card balance paid: %s', (question, expected) => {
-    expect(saysCardBalancePaid(question)).toBe(expected);
-  });
-
+describe('asksForAdvice', () => {
   it.each([
     ['Should my client buy this property?', true],
     ['Which lender do you recommend?', true],

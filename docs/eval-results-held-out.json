@@ -1,13 +1,13 @@
 {
   "set": "held-out",
-  "date": "2026-12-23T14:52:20.470Z",
-  "promptVersion": "ask-4",
+  "date": "2026-12-23T15:41:26.080Z",
+  "promptVersion": "ask-5",
   "models": [
     "NVIDIA private/nvidia/nemotron-3.5-super-120b-a12b"
   ],
   "passed": 26,
   "total": 26,
-  "medianMs": 1491,
-  "slowestMs": 2898,
+  "medianMs": 1648,
+  "slowestMs": 6957,
   "failures": []
 }

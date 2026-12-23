@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import type { z } from 'zod';
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
+import { workBackwards } from '../calculations/work-backwards.ts';
 import { CalculationService } from '../calculations/calculation.service.ts';
 import { ApiException } from '../common/api-exception.ts';
 import type { AskRequest, AskResponse, CalculationResponse, ScenarioInputs } from '../contracts.ts';
 import { LenderRepository } from '../lenders/lender.repository.ts';
 import type { RuleSet } from '../lenders/lender-rules.ts';
-import { type Answer, clarify, constraints, decline, explain, whatIf } from './answer.ts';
+import { type Answer, answerTarget, constraints, continued, explain, whatIf } from './answer.ts';
+import { clarify, decline } from './replies.ts';
 import {
   NoProviderAvailable,
   NoUsableReply,
@@ -16,16 +18,10 @@ import {
   type RoutedReply,
 } from './provider-router.ts';
 import type { ToolCall } from './provider-client.ts';
-import {
-  asksForAdvice,
-  asksForMeaning,
-  borrowingGoal,
-  hideLenderNames,
-  lifeEvents,
-  numberMentions,
-} from './question.ts';
+import { asksForAdvice, hideLenderNames, numberMentions } from './question.ts';
+import { listChanges } from '../common/input-changes.ts';
 import { RateLimit } from '../common/rate-limit.ts';
-import { fieldsNamed, resolveChanges } from './resolve-changes.ts';
+import { type Resolution, fieldsNamed, resolveChanges } from './resolve-changes.ts';
 import {
   CALCULATE,
   type CalculateArguments,
@@ -35,6 +31,7 @@ import {
   respondArguments,
   systemPrompt,
   toolDefinitions,
+  withPrevious,
 } from './tools.ts';
 
 export const QUESTIONS_PER_SESSION = 10;
@@ -75,19 +72,14 @@ export class AssistantService {
       const reply = await this.router.ask(
         {
           system: systemPrompt(names),
-          question: request.question,
+          question: withPrevious(request.question, request.previous),
           tools: toolDefinitions(names),
           promptVersion: PROMPT_VERSION,
           isUsable: ({ toolCalls }) => hasValidCalls(toolCalls, ruleSet),
         },
         { requestId, signal: asker.signal },
       );
-      const { tool, answer } = this.answer(
-        reply,
-        hideLenderNames(request.question, names),
-        baseline,
-        ruleSet,
-      );
+      const { tool, answer } = this.answer(reply, request, baseline, ruleSet);
       outcome = answer.kind;
       return {
         ...answer,
@@ -118,70 +110,92 @@ export class AssistantService {
   /** Checks the model's tool call, then builds the answer from the calculator. */
   private answer(
     reply: RoutedReply,
-    question: string,
+    request: AskRequest,
     baseline: CalculationResponse,
     ruleSet: RuleSet,
-  ): { tool: string; answer: Answer } {
+  ): { tool: string; answer: Omit<AskResponse, 'trace'> } {
     const [call, ...extra] = reply.toolCalls;
     if (!call) throw unverified();
-    const mentions = numberMentions(question);
+    const calls = [call, ...extra];
+    if (!calls.every((one) => one.name === CALCULATE || one.name === RESPOND)) throw unverified();
     const names = ruleSet.rules.map((rule) => rule.name);
-    const unknownLender = () =>
-      clarify('unknown_lender', mentions, new Intl.ListFormat('en-AU').format(names));
+    const question = hideLenderNames(request.question, names);
+    const mentions = numberMentions(question);
+    // Nothing was calculated, so the next question starts where this one did.
+    const continuesFrom = request.previous?.inputs ?? request.inputs;
+    const say = (answer: Answer) => ({ tool: call.name, answer: { ...answer, continuesFrom } });
 
-    if (call.name === RESPOND && extra.length === 0) {
-      const { reason } = parse(respondArguments, call.arguments);
-      if (reason === 'personal_advice') return { tool: RESPOND, answer: decline(reason) };
-      if (namesUnknownLender(question)) return { tool: RESPOND, answer: unknownLender() };
-      if (reason === 'unrelated' || reason === 'lender_rules') {
-        return { tool: RESPOND, answer: decline(reason) };
-      }
-      // "What if they lose their job?" deserves a better question than "I couldn't match that".
-      const known = mentions.some((mention) => mention.negative)
-        ? 'negative_amount'
-        : lifeEvents(question)[0];
-      return { tool: RESPOND, answer: clarify(known ?? reason, mentions) };
-    }
-    if (![call, ...extra].every((one) => one.name === CALCULATE || one.name === RESPOND)) throw unverified();
+    const reasons = calls
+      .filter((one) => one.name === RESPOND)
+      .map((one) => parse(respondArguments, one.arguments).reason);
     // Advice is declined even when it is mixed with a factual question.
-    const adviceCall = [call, ...extra].some(
-      (one) => one.name === RESPOND && parse(respondArguments, one.arguments).reason === 'personal_advice',
-    );
-    if (adviceCall || asksForAdvice(question)) return { tool: call.name, answer: decline('personal_advice') };
-    if (extra.length > 0) return { tool: call.name, answer: clarify('one_question', mentions) };
+    if (reasons.includes('personal_advice') || asksForAdvice(question))
+      return say(decline('personal_advice'));
+    if (namesUnknownLender(question)) {
+      return say(clarify('unknown_lender', mentions, new Intl.ListFormat('en-AU').format(names)));
+    }
+    if (extra.length > 0) return say(clarify('one_question', mentions));
+    const [reason] = reasons;
+    if (reason === 'unrelated' || reason === 'lender_rules') return say(decline(reason));
+    if (reason && reason !== 'personal_advice') {
+      return say(clarify(mentions.some(({ negative }) => negative) ? 'negative_amount' : reason, mentions));
+    }
 
-    const proposal = parse(calculateArguments(names), call.arguments);
-    if (namesUnknownLender(question)) return { tool: CALCULATE, answer: unknownLender() };
+    const proposal = hideNamesInQuotes(parse(calculateArguments(names), call.arguments), names);
+    const previous = proposal.follows_on ? request.previous : undefined;
+    const kept = previous && differ(previous.inputs, request.inputs);
+    const resolved = resolveChanges(proposal, {
+      question,
+      previous: previous && { ...previous, question: hideLenderNames(previous.question, names) },
+      isChanged: kept ?? false,
+      start: previous?.inputs ?? request.inputs,
+      shown: baseline.results.map((result) => result.maximum),
+    });
+    if (!resolved.ok) return say(clarify(resolved.reason, mentions, resolved.detail));
 
-    return { tool: CALCULATE, answer: this.calculate(proposal, question, baseline, ruleSet) };
+    const answer = this.calculate(proposal, question, resolved, baseline, ruleSet);
+    // The user can always see which details an answer started from.
+    const setAside = !previous && request.previous && differ(request.previous.inputs, request.inputs);
+    const notes = [
+      ...(kept ? ['This keeps the change from your earlier question.'] : []),
+      ...(setAside
+        ? ['This starts from the details on screen, without the change from your last question.']
+        : []),
+      ...answer.notes,
+      ...(answer.variant?.warnings ?? []).filter((warning) => !baseline.warnings?.includes(warning)),
+    ];
+    return { tool: CALCULATE, answer: { ...answer, notes, continuesFrom: resolved.inputs } };
   }
 
   private calculate(
     proposal: CalculateArguments,
     question: string,
+    { inputs, hasChanges, notes, target }: Extract<Resolution, { ok: true }>,
     baseline: CalculationResponse,
     ruleSet: RuleSet,
   ): Answer {
-    const resolved = resolveChanges(proposal, question, baseline.inputs);
-    if (!resolved.ok) return clarify(resolved.reason, numberMentions(question), resolved.detail);
+    const run = (tested: ScenarioInputs) => this.calculations.calculateWith(tested, ruleSet);
+    const after = run(inputs);
+    const changes = listChanges(baseline.inputs, inputs);
+    const chosen = ruleSet.rules.filter((rule) => proposal.lenders?.includes(rule.name));
+    const keys = chosen.map((rule) => rule.key);
+    const context = { before: baseline, after, changes, notes };
 
-    const run = (inputs: ScenarioInputs) => this.calculations.calculateWith(inputs, ruleSet);
-    const isWhatIf = proposal.question_type === 'test_change' || resolved.changes.length > 0;
-    if (isWhatIf) {
-      return whatIf(baseline, run(resolved.inputs), resolved.changes, resolved.notes, resolved.goal);
+    if (proposal.question_type === 'work_backwards' && target) {
+      const targets = (chosen.length > 0 ? chosen : ruleSet.rules).map((rule) =>
+        workBackwards(inputs, rule, target, proposal.solve_for ?? 'income'),
+      );
+      return continued(answerTarget(targets, target), context);
     }
-    // The model picked the calculator, so run it again rather than reuse a figure.
-    const fresh = run(baseline.inputs);
+    if (hasChanges || proposal.question_type === 'test_change') return whatIf(context, target, keys);
     if (proposal.question_type === 'find_biggest_constraint') {
-      return constraints(fresh, run, fieldsNamed(question));
+      return continued(constraints(after, run, fieldsNamed(question)), context);
     }
-    const goal = borrowingGoal(question, numberMentions(question));
-    if (goal && proposal.topic === 'monthly_repayment') {
-      const isOnScreen = fresh.results.some((result) => goal.eq(result.maximum));
+    if (target && proposal.topic === 'monthly_repayment') {
+      const isOnScreen = after.results.some((result) => target.eq(result.maximum));
       if (!isOnScreen) return clarify('repayment_amount', []);
     }
-    const keys = proposal.lenders?.map((name) => ruleSet.rules.find((rule) => rule.name === name)!.key);
-    return explain(fresh, keys, proposal.topic, goal, asksForMeaning(question));
+    return continued(explain(after, keys, proposal.topic, target, proposal.asks_meaning), context);
   }
 
   /** All limits are checked before any provider is contacted. */
@@ -213,6 +227,15 @@ const unverified = () =>
     message:
       'I couldn\u2019t verify an answer to that. Your comparison is still correct. Try rewording the question.',
   });
+
+const differ = (one: ScenarioInputs, other: ScenarioInputs) => listChanges(one, other).length > 0;
+
+/** The question has its lender names hidden, so the words quoted from it need the same. */
+const hideNamesInQuotes = (proposal: CalculateArguments, names: string[]): CalculateArguments => ({
+  ...proposal,
+  changes: proposal.changes?.map((change) => ({ ...change, quote: hideLenderNames(change.quote, names) })),
+  left_out: proposal.left_out && hideLenderNames(proposal.left_out, names),
+});
 
 /** At least one call, only to our two tools, each with arguments that match its schema. */
 function hasValidCalls(calls: readonly ToolCall[], { rules }: RuleSet): boolean {
