@@ -45,7 +45,14 @@ export class NoProviderAvailable extends Error {
 }
 /** The provider answered, but refused the request. Trying elsewhere would be working around it. */
 export class RequestRefused extends Error {}
+/** Every provider that answered did so without a valid tool call. */
+export class NoUsableReply extends Error {}
 export class RequestCancelled extends Error {}
+
+export interface RoutedRequest extends Pick<ProviderRequest, 'system' | 'question' | 'tools'> {
+  /** Checks the tool call. A reply that fails is asked for once more, then sent to the next provider. */
+  isUsable: (reply: ProviderReply) => boolean;
+}
 
 export interface RoutedReply extends ProviderReply {
   provider: ProviderName;
@@ -87,19 +94,21 @@ export class ProviderRouter {
   }
 
   async ask(
-    request: Pick<ProviderRequest, 'system' | 'question' | 'tools'>,
+    request: RoutedRequest,
     context: { requestId: string; signal: AbortSignal },
   ): Promise<RoutedReply> {
     const deadline = Date.now() + TOTAL_TIMEOUT_MS;
     let attempts = 0;
     let timedOut = false;
+    let unusable = 0;
 
     for (const provider of this.providers) {
       const isProbe = this.claim(provider);
       if (isProbe === null) continue;
       try {
-        for (const slot of provider.slots) {
-          if (slot.rejected) continue;
+        const slots = provider.slots.filter((slot) => !slot.rejected);
+        let askedAgain = false;
+        for (let slot = slots.shift(); slot; slot = slots.shift()) {
           const timeLeft = deadline - Date.now();
           if (timeLeft < MIN_USEFUL_MS) throw new NoProviderAvailable(true);
           if (attempts >= MAX_ATTEMPTS) throw new NoProviderAvailable(false);
@@ -110,6 +119,13 @@ export class ProviderRouter {
           if (outcome instanceof ProviderFailure) {
             timedOut = outcome.kind === 'timeout';
             if (outcome.kind === 'refused') throw new RequestRefused();
+            if (outcome.kind === 'unusable') {
+              unusable += 1;
+              if (askedAgain) break;
+              askedAgain = true;
+              slots.unshift(slot);
+              continue;
+            }
             this.recordFailure(provider, slot, outcome);
             if (outcome.kind !== 'credential') break;
             continue;
@@ -122,6 +138,7 @@ export class ProviderRouter {
         if (isProbe) provider.probing = false;
       }
     }
+    if (unusable > 0) throw new NoUsableReply();
     throw new NoProviderAvailable(timedOut || deadline - Date.now() < MIN_USEFUL_MS);
   }
 
@@ -153,13 +170,17 @@ export class ProviderRouter {
         return;
       case 'model':
         rest(Infinity);
+        return;
+      case 'unusable':
+      case 'refused':
+        return; // says nothing about whether the provider is healthy
     }
   }
 
   private async attempt(
     provider: Provider,
     slot: Slot,
-    request: Pick<ProviderRequest, 'system' | 'question' | 'tools'>,
+    { isUsable, ...request }: RoutedRequest,
     { requestId, signal }: { requestId: string; signal: AbortSignal },
     attempt: number,
     timeLeft: number,
@@ -197,6 +218,10 @@ export class ProviderRouter {
         { ...request, provider: provider.name, model: provider.model, apiKey: slot.apiKey },
         AbortSignal.any([signal, timeout.signal]),
       );
+      if (!isUsable(reply)) {
+        log('unusable', reply);
+        return new ProviderFailure('unusable');
+      }
       log('ok', reply);
       return reply;
     } catch (error) {

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { z } from 'zod';
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { CalculationService } from '../calculations/calculation.service.ts';
 import { ApiException } from '../common/api-exception.ts';
@@ -8,11 +9,13 @@ import type { RuleSet } from '../lenders/lender-rules.ts';
 import { type Answer, clarify, constraints, decline, explain, whatIf } from './answer.ts';
 import {
   NoProviderAvailable,
+  NoUsableReply,
   ProviderRouter,
   RequestCancelled,
   RequestRefused,
   type RoutedReply,
 } from './provider-router.ts';
+import type { ToolCall } from './provider-client.ts';
 import { asksForAdvice, borrowingGoal, numberMentions } from './question.ts';
 import { RateLimit } from './rate-limit.ts';
 import { resolveChanges } from './resolve-changes.ts';
@@ -66,6 +69,7 @@ export class AssistantService {
           system: systemPrompt(ruleSet.rules),
           question: request.question,
           tools: toolDefinitions(ruleSet.rules.map((rule) => rule.key)),
+          isUsable: ({ toolCalls }) => hasValidCalls(toolCalls, ruleSet),
         },
         { requestId, signal: asker.signal },
       );
@@ -178,6 +182,24 @@ const unverified = () =>
       'I couldn\u2019t verify an answer to that. Your comparison is still correct. Try rewording the question.',
   });
 
+/** At least one call, only to our two tools, each with arguments that match its schema. */
+function hasValidCalls(calls: readonly ToolCall[], { rules }: RuleSet): boolean {
+  const schemas = new Map<string, z.ZodType>([
+    [CALCULATE, calculateArguments(rules.map((rule) => rule.key))],
+    [RESPOND, respondArguments],
+  ]);
+  return (
+    calls.length > 0 &&
+    calls.every((call) => {
+      try {
+        return schemas.get(call.name)?.safeParse(JSON.parse(call.arguments)).success ?? false;
+      } catch {
+        return false;
+      }
+    })
+  );
+}
+
 function parse<T>(schema: { safeParse(value: unknown): { success: boolean; data?: T } }, text: string): T {
   try {
     const result = schema.safeParse(JSON.parse(text));
@@ -209,7 +231,7 @@ function toApiException(error: unknown): unknown {
       error,
     );
   }
-  if (error instanceof RequestRefused) return unverified();
+  if (error instanceof RequestRefused || error instanceof NoUsableReply) return unverified();
   if (error instanceof RequestCancelled) {
     return new ApiException(HttpStatus.BAD_REQUEST, {
       code: 'cancelled',

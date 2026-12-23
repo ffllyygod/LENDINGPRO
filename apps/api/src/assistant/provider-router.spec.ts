@@ -6,6 +6,7 @@ import {
   NoProviderAvailable,
   PROVIDER_REQUESTS_PER_MINUTE,
   ProviderRouter,
+  NoUsableReply,
   RequestCancelled,
   RequestRefused,
 } from './provider-router.ts';
@@ -66,7 +67,15 @@ afterEach(() => {
 });
 
 const ask = (router: ProviderRouter, signal = new AbortController().signal) =>
-  router.ask({ system: 'system', question: 'PRIVATE QUESTION', tools: [] }, { requestId: 'r1', signal });
+  router.ask(
+    {
+      system: 'system',
+      question: 'PRIVATE QUESTION',
+      tools: [],
+      isUsable: (reply) => reply.toolCalls[0]?.arguments !== 'nonsense',
+    },
+    { requestId: 'r1', signal },
+  );
 const callsDuring = async (action: () => Promise<unknown>) => {
   calls = [];
   await action().catch(() => undefined);
@@ -139,6 +148,46 @@ describe('choosing a provider', () => {
 
   it('refuses a paid OpenRouter model at startup', () => {
     expect(() => config({ OPENROUTER_MODEL: 'openai/gpt-paid' })).toThrow('OPENROUTER_MODEL');
+  });
+});
+
+describe('a reply without a valid tool call', () => {
+  const nonsense: Reply = () =>
+    Response.json({
+      choices: [
+        {
+          message: {
+            tool_calls: [{ function: { name: 'calculate_borrowing_power', arguments: 'nonsense' } }],
+          },
+        },
+      ],
+    });
+
+  it('is asked for once more', async () => {
+    let first = true;
+    replies = {
+      NV1: () => {
+        const reply = first ? nonsense() : ok();
+        first = false;
+        return reply;
+      },
+    };
+    expect(await ask(new ProviderRouter(config()))).toMatchObject({ provider: 'nvidia', attempts: 2 });
+  });
+
+  it('then goes to the next provider, without resting the first', async () => {
+    replies = { NV1: nonsense };
+    const router = new ProviderRouter(config());
+    expect(await ask(router)).toMatchObject({ provider: 'openrouter', attempts: 3 });
+    expect(calls).toEqual(['NV1', 'NV1', 'OR1']);
+    replies = {};
+    expect(await callsDuring(() => ask(router))).toEqual(['NV1']);
+  });
+
+  it('gives up within the attempt limit when nobody makes sense', async () => {
+    replies = { NV1: nonsense, OR1: nonsense };
+    await expect(ask(new ProviderRouter(config()))).rejects.toThrow(NoUsableReply);
+    expect(calls).toEqual(['NV1', 'NV1', 'OR1', 'OR1']);
   });
 });
 

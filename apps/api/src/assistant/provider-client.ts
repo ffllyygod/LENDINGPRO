@@ -38,6 +38,8 @@ export type FailureKind =
   | 'transient'
   /** The model does not exist or cannot use tools. */
   | 'model'
+  /** It answered, but not with a valid tool call. */
+  | 'unusable'
   /** Refused for another reason. Asking elsewhere would not be right. */
   | 'refused';
 

@@ -2,6 +2,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { QUESTIONS_PER_SESSION } from '../src/assistant/assistant.service.ts';
+import { MAX_ATTEMPTS } from '../src/assistant/provider-router.ts';
 import type { AskResponse, CalculationResponse } from '../src/contracts.ts';
 import type { PrismaService } from '../src/prisma/prisma.service.ts';
 import { createApp, seed } from './app.ts';
@@ -37,8 +38,12 @@ const respondWith = (make: () => Response | Promise<Response>) =>
     return Promise.resolve(make());
   });
 
-const ask = (question: string, options: { cookie?: string; body?: object } = {}) => {
-  const call = request(app.getHttpServer()).post('/api/assistant/questions').set('Origin', ORIGIN);
+const ask = (
+  question: string,
+  options: { cookie?: string; body?: object; server?: NestExpressApplication } = {},
+) => {
+  const server = (options.server ?? app).getHttpServer();
+  const call = request(server).post('/api/assistant/questions').set('Origin', ORIGIN);
   if (options.cookie) call.set('Cookie', options.cookie);
   return call.send({ question, inputs: CASE_2, rulesVersion, ...options.body });
 };
@@ -94,30 +99,6 @@ describe('POST /api/assistant/questions', () => {
     expect(await prisma.scenario.count()).toBe(before);
   });
 
-  it.each([
-    ['no tool call', () => modelCalls()],
-    ['an unknown tool', () => modelCalls({ name: 'run_sql', arguments: {} })],
-    ['arguments that are not JSON', () => modelCalls(calculate('{oops' as unknown as object))],
-    ['an unknown argument', () => modelCalls(calculate({ question_type: 'explain_result', maximum: 1 }))],
-    ['an unknown lender', () => modelCalls(calculate({ question_type: 'explain_result', lenders: ['Z'] }))],
-    [
-      'a negative amount',
-      () =>
-        modelCalls(
-          calculate({
-            question_type: 'test_change',
-            changes: [{ field: 'cardLimits', operation: 'set', value: -1 }],
-          }),
-        ),
-    ],
-  ])('shows no figures after %s, and does not ask another model', async (_name, reply) => {
-    respondWith(reply);
-    const response = await ask('Reduce card limits to $5,000');
-    expect(response.status).toBe(502);
-    expect(response.body).toEqual({ code: 'answer_unverified', message: expect.any(String) as string });
-    expect(sent).toHaveLength(1);
-  });
-
   it('declines advice even if the model tries to calculate', async () => {
     respondWith(() => modelCalls(calculate({ question_type: 'explain_result' })));
     const response = await ask('Should my client buy this property and take lender A?');
@@ -157,6 +138,37 @@ describe('POST /api/assistant/questions', () => {
     } finally {
       await prisma.lender.delete({ where: { key: 'D' } });
     }
+  });
+});
+
+describe('replies that are not a valid tool call', () => {
+  // Fresh for each case, because the attempts would use up the shared outbound limit.
+  let ownApp: NestExpressApplication;
+  beforeEach(async () => void ({ app: ownApp } = await createApp()));
+  afterEach(() => ownApp.close());
+
+  it.each([
+    ['no tool call', () => modelCalls()],
+    ['an unknown tool', () => modelCalls({ name: 'run_sql', arguments: {} })],
+    ['arguments that are not JSON', () => modelCalls(calculate('{oops' as unknown as object))],
+    ['an unknown argument', () => modelCalls(calculate({ question_type: 'explain_result', maximum: 1 }))],
+    ['an unknown lender', () => modelCalls(calculate({ question_type: 'explain_result', lenders: ['Z'] }))],
+    [
+      'a negative amount',
+      () =>
+        modelCalls(
+          calculate({
+            question_type: 'test_change',
+            changes: [{ field: 'cardLimits', operation: 'set', value: -1 }],
+          }),
+        ),
+    ],
+  ])('shows no figures after %s, and stops at the attempt limit', async (_name, reply) => {
+    respondWith(reply);
+    const response = await ask('Reduce card limits to $5,000', { server: ownApp });
+    expect(response.status).toBe(502);
+    expect(response.body).toEqual({ code: 'answer_unverified', message: expect.any(String) as string });
+    expect(sent).toHaveLength(MAX_ATTEMPTS);
   });
 });
 
