@@ -77,6 +77,7 @@ export class AssistantService {
           system: systemPrompt(names),
           question: request.question,
           tools: toolDefinitions(names),
+          promptVersion: PROMPT_VERSION,
           isUsable: ({ toolCalls }) => hasValidCalls(toolCalls, ruleSet),
         },
         { requestId, signal: asker.signal },

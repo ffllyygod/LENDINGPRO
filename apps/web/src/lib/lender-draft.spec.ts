@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { afterConflict, toLenderDraft, toLenderRequest } from './lender-draft';
+import type { LenderDraft as DescribedLender } from '@api/contracts';
+import { afterConflict, fromDescription, sourceOf, toLenderDraft, toLenderRequest } from './lender-draft';
 
 const RULE = {
   key: 'B',
@@ -75,5 +76,40 @@ describe('when someone else changed the rules first', () => {
     expect(afterConflict(editing, [RULE, { ...RULE, key: 'C' }])).toEqual({ editing, message: null });
     const adding = { original: null, draft: editing.draft };
     expect(afterConflict(adding, [])).toEqual({ editing: adding, message: null });
+  });
+});
+
+describe('a form filled in from a description', () => {
+  const described = (changes: Partial<DescribedLender> = {}): DescribedLender => ({
+    action: 'add',
+    basedOn: null,
+    values: { ...toLenderDraft(RULE), name: 'Reef', minExpenseCouple: '3900', rentShare: '' },
+    found: { minExpenseCouple: 'couples need $3,900' },
+    notes: [],
+    rules: { rules: [RULE], rulesVersion: 'v1', canEdit: true },
+    trace: { tool: 't', provider: 'p', model: 'm', promptVersion: 'v', attempts: 1, durationMs: 1 },
+    ...changes,
+  });
+
+  it('opens as a new lender, with amounts grouped and nothing hidden', () => {
+    const editing = fromDescription(described());
+    expect(editing.original).toBeNull();
+    expect(editing.draft).toMatchObject({ name: 'Reef', minExpenseCouple: '3,900' });
+    expect(sourceOf(editing, 'minExpenseCouple')).toBe('From your words: \u201ccouples need $3,900\u201d');
+    expect(sourceOf(editing, 'rentShare')).toBe('Not in your text. Please fill this in');
+  });
+
+  it('opens as an edit and shows the value it replaces', () => {
+    const editing = fromDescription(described({ action: 'change', basedOn: { key: 'B', name: 'Lender B' } }));
+    expect(editing.original).toEqual(RULE);
+    expect(sourceOf(editing, 'minExpenseCouple')).toContain('It was $4,000');
+    expect(sourceOf(editing, 'buffer')).toBeNull();
+  });
+
+  it('says what was copied, until someone changes it', () => {
+    const editing = fromDescription(described({ basedOn: { key: 'B', name: 'Lender B' } }));
+    expect(sourceOf(editing, 'buffer')).toBe('Copied from Lender B');
+    const edited = { ...editing, draft: { ...editing.draft, buffer: '2' } };
+    expect(sourceOf(edited, 'buffer')).toBeNull();
   });
 });

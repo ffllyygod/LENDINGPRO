@@ -65,6 +65,23 @@ export interface SaveLenderRequest {
   maxDtiMultiple: string;
 }
 
+export type LenderNumber = Exclude<keyof SaveLenderRequest, 'rulesVersion' | 'name'>;
+
+/** A form filled in from a description. Nothing is saved until a person sends it as a SaveLenderRequest. */
+export interface LenderDraft {
+  action: 'add' | 'change';
+  /** The lender being changed, or the one a new lender was copied from. */
+  basedOn: { key: string; name: string } | null;
+  values: Omit<SaveLenderRequest, 'rulesVersion'>;
+  /** The words each value came from, copied from the description. */
+  found: Partial<Record<LenderNumber, string>>;
+  /** What was left out, and why. */
+  notes: string[];
+  /** The rules the draft was based on. */
+  rules: LenderRules;
+  trace: AnswerTrace;
+}
+
 export interface LenderRules {
   rules: LenderRule[];
   rulesVersion: string;

@@ -194,7 +194,7 @@ export function Comparison({ calculation, headingRef }: Props) {
               <div className={`hidden text-sm ${layout.grid}`}>
                 <button
                   type="button"
-                  className="link self-start justify-self-start"
+                  className="link min-h-6 self-start justify-self-start"
                   onClick={() => setOpenKeys(allOpen ? [] : results.map((r) => r.lenderKey))}
                 >
                   {allOpen ? 'Hide all' : 'Show all lenders'}

@@ -1,14 +1,14 @@
 import { Module } from '@nestjs/common';
 import { CalculationsModule } from '../calculations/calculations.module.ts';
 import { LendersModule } from '../lenders/lenders.module.ts';
+import { AiModule } from './ai.module.ts';
 import { AssistantController } from './assistant.controller.ts';
 import { AssistantService } from './assistant.service.ts';
-import { ProviderRouter } from './provider-router.ts';
 
 @Module({
-  imports: [CalculationsModule, LendersModule],
+  imports: [AiModule, CalculationsModule, LendersModule],
   controllers: [AssistantController],
-  providers: [AssistantService, ProviderRouter],
+  providers: [AssistantService],
   exports: [AssistantService],
 })
 export class AssistantModule {}

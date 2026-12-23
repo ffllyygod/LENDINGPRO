@@ -4,6 +4,7 @@ import type {
   AskResponse,
   CalculationResponse,
   FieldError,
+  LenderDraft,
   LenderRules,
   SavedScenario,
   SaveLenderRequest,
@@ -82,6 +83,8 @@ async function call<T>(
 export const api = {
   lenderRules: () => call<LenderRules>('GET', 'lenders'),
   unlockLenders: (password: string) => call<LenderRules>('POST', 'lenders/unlock', {}, { password }),
+  describeLender: (description: string, password: string) =>
+    call<LenderDraft>('POST', 'lenders/draft', { description }, { password }),
   addLender: (lender: SaveLenderRequest, password: string) =>
     call<LenderRules>('POST', 'lenders', lender, { password }),
   updateLender: (key: string, lender: SaveLenderRequest, password: string) =>

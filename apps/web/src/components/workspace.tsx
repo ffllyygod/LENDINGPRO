@@ -20,6 +20,7 @@ import { AskPanel } from './ask-panel';
 import { ClientReport } from './client-report';
 import { Comparison } from './comparison';
 import { InputsForm } from './inputs-form';
+import { MadeFor } from './made-for';
 import { ScenarioList } from './scenario-list';
 import { ServerStatus } from './server-status';
 import { SiteHeader } from './site-header';
@@ -246,7 +247,8 @@ export function Workspace() {
             <h1 className="sr-only">How much can your client borrow?</h1>
           ) : (
             <div className="on-dark bg-brand-deep pt-8 pb-24 text-white sm:pt-12">
-              <div className="mx-auto max-w-[70rem] px-4 sm:px-8">
+              <div className="relative mx-auto max-w-[70rem] px-4 sm:px-8">
+                <MadeFor className="absolute top-1 right-8 text-white/80 max-lg:hidden" />
                 <h1 className="max-w-2xl text-4xl font-bold tracking-tight text-balance sm:text-5xl">
                   How much can your client borrow?
                 </h1>
@@ -416,7 +418,7 @@ export function Workspace() {
         </main>
 
         <footer
-          className={`mx-auto mt-4 max-w-[70rem] px-4 py-8 text-sm text-muted sm:px-8 ${calculation ? 'xl:max-w-[92rem]' : ''}`}
+          className={`mx-auto mt-4 flex max-w-[70rem] flex-wrap items-start justify-between gap-6 px-4 py-8 text-sm text-muted sm:px-8 ${calculation ? 'xl:max-w-[92rem]' : ''}`}
         >
           <p className="max-w-prose">
             Estimates only, using{' '}
@@ -425,6 +427,7 @@ export function Workspace() {
             </Link>
             . This is not a loan approval or financial advice. Please don&rsquo;t enter real client details.
           </p>
+          <MadeFor className={calculation ? '' : 'lg:hidden'} />
         </footer>
 
         {listIsOpen && (

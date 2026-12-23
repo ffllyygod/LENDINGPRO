@@ -8,7 +8,14 @@ export interface ProviderRequest {
   model: string;
   system: string;
   question: string;
-  tools: unknown[];
+  tools: ToolDefinition[];
+  /** Room for the tool call. Most need far less. */
+  maxTokens?: number;
+}
+
+export interface ToolDefinition {
+  type: string;
+  function: { name: string; description: string; parameters: unknown };
 }
 
 export interface ToolCall {
@@ -94,7 +101,7 @@ const replySchema = z.object({
 
 /** Sends one request with plain fetch, so there are no hidden retries. */
 export async function callProvider(request: ProviderRequest, signal: AbortSignal): Promise<ProviderReply> {
-  const { provider, apiKey, model, system, question, tools } = request;
+  const { provider, apiKey, model, system, question, tools, maxTokens = 500 } = request;
   let response: Response;
   let body: unknown;
   try {
@@ -111,7 +118,7 @@ export async function callProvider(request: ProviderRequest, signal: AbortSignal
         tools,
         tool_choice: 'required',
         temperature: 0,
-        max_tokens: 500,
+        max_tokens: maxTokens,
         ...EXTRAS[provider],
       }),
     });

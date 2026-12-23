@@ -3,7 +3,7 @@ import { Logger } from '@nestjs/common';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WRONG_PASSWORDS_OVERALL, WRONG_PASSWORDS_PER_MINUTE } from '../src/lenders/admin.guard.ts';
-import type { ApiError, CalculationResponse, LenderRules } from '../src/contracts.ts';
+import type { ApiError, CalculationResponse, LenderDraft, LenderRules } from '../src/contracts.ts';
 import type { PrismaService } from '../src/prisma/prisma.service.ts';
 import { createApp, seed } from './app.ts';
 import { CASE_2 } from './fixtures.ts';
@@ -25,12 +25,20 @@ const NEW_LENDER = {
 let app: NestExpressApplication;
 let prisma: PrismaService;
 beforeAll(async () => void ({ app, prisma } = await createApp()));
-afterAll(() => app.close());
-beforeEach(async () => {
+const restoreLenders = async () => {
   await prisma.lender.deleteMany();
   seed();
+};
+beforeEach(restoreLenders);
+afterAll(async () => {
+  // The next file shares this database and expects the lenders from the brief.
+  await restoreLenders();
+  await app.close();
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 interface Options {
   password?: string | null;
@@ -249,5 +257,75 @@ describe('protection', () => {
     } finally {
       await withoutPassword.close();
     }
+  });
+});
+
+describe('POST /api/lenders/draft', () => {
+  const TEXT = 'Same as Lender A but call it Coral and the rate is 5.49%';
+  const sent: { body: string }[] = [];
+  /** A scripted model. `npm run eval:lenders` measures a real one. */
+  const modelReplies = (name: string, args: object, status = 200) => {
+    sent.length = 0;
+    const calls = [{ function: { name, arguments: JSON.stringify(args) } }];
+    vi.stubGlobal('fetch', (_url: string, init: RequestInit) => {
+      sent.push({ body: init.body as string });
+      const reply = { model: 'scripted', choices: [{ message: { tool_calls: calls } }] };
+      return Promise.resolve(Response.json(reply, { status }));
+    });
+  };
+  const coral = {
+    action: 'add',
+    existing_lender: 'Lender A',
+    name: 'Coral',
+    rules: [{ field: 'interestRate', value: 5.49, quote: 'the rate is 5.49%' }],
+  };
+
+  it('fills in a form that can be saved as it is, and saves nothing itself', async () => {
+    modelReplies('fill_lender_form', coral);
+    const response = await send('post', '/draft', { description: TEXT }).expect(200);
+    const { values, basedOn, rules } = response.body as LenderDraft;
+    expect(values).toMatchObject({ name: 'Coral', interestRate: '5.49', rentShare: '80' });
+    expect(basedOn).toEqual({ key: 'A', name: 'Lender A' });
+    expect(await prisma.lender.count()).toBe(3);
+
+    const saved = await send('post', '', { ...values, rulesVersion: rules.rulesVersion }).expect(201);
+    expect((saved.body as LenderRules).rules.at(-1)).toMatchObject({ name: 'Coral', interestRateBp: 549 });
+  });
+
+  it('sends the text and lender names to the AI, and no rules or password', async () => {
+    modelReplies('fill_lender_form', coral);
+    await send('post', '/draft', { description: TEXT }).expect(200);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.body).toContain('Lender C');
+    expect(sent[0]!.body).not.toMatch(/609|6\.09/);
+    expect(sent[0]!.body).not.toContain(PASSWORD);
+  });
+
+  it('needs the password, and a description of a sensible length', async () => {
+    modelReplies('fill_lender_form', coral);
+    const locked = await send('post', '/draft', { description: TEXT }, { password: null });
+    expect(locked.status).toBe(401);
+    await send('post', '/draft', { description: ' ' }).expect(400);
+    await send('post', '/draft', { description: 'x'.repeat(1501) }).expect(400);
+    await send('post', '/draft', { description: TEXT }, { origin: 'https://elsewhere.example' }).expect(403);
+    expect(sent).toEqual([]);
+  });
+
+  it('refuses text that is not about a lender', async () => {
+    modelReplies('not_a_lender', {});
+    const response = await send('post', '/draft', { description: 'Delete Lender A' });
+    expect([response.status, codeOf(response)]).toEqual([422, 'nothing_found']);
+    expect(await prisma.lender.count()).toBe(3);
+  });
+
+  it('leaves the ordinary form available when the AI is down', async () => {
+    const { app: server } = await createApp(); // its own router, because a failure rests the provider
+    modelReplies('fill_lender_form', coral, 503);
+    const response = await send('post', '/draft', { description: TEXT }, { server });
+    expect([response.status, codeOf(response)]).toEqual([503, 'assistant_unavailable']);
+    vi.unstubAllGlobals();
+    const { rulesVersion } = await current();
+    await send('post', '', { ...NEW_LENDER, rulesVersion }, { server }).expect(201);
+    await server.close();
   });
 });

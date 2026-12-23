@@ -9,6 +9,8 @@ import {
   LENDER_FIELDS,
   type LenderDraft,
   afterConflict,
+  fromDescription,
+  sourceOf,
   toLenderDraft,
   toLenderRequest,
 } from '@/lib/lender-draft';
@@ -24,6 +26,9 @@ export function LenderAdmin() {
   const [problem, setProblem] = useState<string | null>(null);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+  // Kept here so that closing the form does not lose the text.
+  const [description, setDescription] = useState('');
+  const [reading, setReading] = useState(false);
   const statusRef = useRef<HTMLParagraphElement>(null);
 
   useEffect(() => {
@@ -38,6 +43,7 @@ export function LenderAdmin() {
     try {
       setRules(await request());
       setEditing(null);
+      if (editing?.described) setDescription('');
       setMessage(done);
       statusRef.current?.focus();
     } catch (error) {
@@ -60,6 +66,27 @@ export function LenderAdmin() {
       }
     } finally {
       setBusy(false);
+    }
+  }
+
+  /** AI only fills in the form. The person who checks it is the one who saves it. */
+  async function describe(event: FormEvent) {
+    event.preventDefault();
+    if (password === null || reading) return;
+    setReading(true);
+    setProblem(null);
+    setMessage('');
+    try {
+      const described = await api.describeLender(description.trim(), password);
+      setRules(described.rules);
+      setErrors([]);
+      setEditing(fromDescription(described));
+    } catch (error) {
+      const failure = error instanceof ApiFailure ? error : null;
+      if (failure?.code === 'wrong_password') setPassword(null);
+      setProblem(failure?.message ?? 'Something went wrong. Try again.');
+    } finally {
+      setReading(false);
     }
   }
 
@@ -136,14 +163,14 @@ export function LenderAdmin() {
               />
             )}
             {unlocked && (
-              <button
-                type="button"
-                disabled={busy}
-                className="btn btn-primary"
-                onClick={() => startEditing({ original: null, draft: EMPTY_LENDER })}
-              >
-                Add a lender
-              </button>
+              <Describe
+                text={description}
+                reading={reading}
+                names={rules.rules.map((rule) => rule.name)}
+                onChange={setDescription}
+                onSubmit={(event) => void describe(event)}
+                onAdd={() => startEditing({ original: null, draft: EMPTY_LENDER })}
+              />
             )}
           </div>
         )}
@@ -170,7 +197,7 @@ export function LenderAdmin() {
                     <div className="mt-2 -ml-3 flex">
                       <button
                         type="button"
-                        disabled={busy}
+                        disabled={busy || reading}
                         className="btn btn-quiet px-3"
                         onClick={() => startEditing({ original: rule, draft: toLenderDraft(rule) })}
                       >
@@ -178,7 +205,7 @@ export function LenderAdmin() {
                       </button>
                       <button
                         type="button"
-                        disabled={busy || rules.rules.length === 1}
+                        disabled={busy || reading || rules.rules.length === 1}
                         className="btn btn-quiet px-3"
                         onClick={() => remove(rule)}
                       >
@@ -244,6 +271,94 @@ function Unlock({ busy, onUnlock }: { busy: boolean; onUnlock: (password: string
   );
 }
 
+interface DescribeProps {
+  text: string;
+  reading: boolean;
+  names: string[];
+  onChange: (text: string) => void;
+  onSubmit: (event: FormEvent) => void;
+  onAdd: () => void;
+}
+
+function Describe({ text, reading, names, onChange, onSubmit, onAdd }: DescribeProps) {
+  const examples = [
+    'Add Harbour Bank at 5.79% with a 3% buffer. Count 90% of rent, and cap DTI at 6.5 times.',
+    `Same as ${names[0]}, but call it Coral Mutual and make the rate 5.49%.`,
+    `Change ${names.at(-1)}\u2019s buffer to 3%.`,
+  ];
+  return (
+    <form onSubmit={onSubmit} aria-labelledby="describe-title" className="card p-5 sm:p-8">
+      <h2 id="describe-title" className="text-xl font-bold tracking-tight">
+        Add or change a lender
+      </h2>
+      <label htmlFor="description" className="mt-2 block text-muted">
+        Describe it in your own words. AI fills in the form, then you check it and save.
+      </label>
+      <textarea
+        id="description"
+        rows={3}
+        maxLength={1500}
+        value={text}
+        placeholder="Name, rate and any other rules"
+        onChange={(event) => onChange(event.target.value)}
+        aria-describedby="description-note"
+        className="mt-3 w-full resize-y rounded-md border border-field bg-white px-3 py-2 text-lg placeholder:text-muted"
+      />
+      <div className="mt-3 flex flex-wrap items-center gap-3">
+        <button type="submit" disabled={reading || text.trim() === ''} className="btn btn-primary">
+          {reading ? 'Reading\u2026' : 'Fill in the form'}
+        </button>
+        <button type="button" disabled={reading} className="btn btn-quiet max-sm:px-0" onClick={onAdd}>
+          Add a lender by hand
+        </button>
+      </div>
+      <p className="mt-5 text-sm text-muted">Or start from an example:</p>
+      <ul className="mt-1">
+        {examples.map((example) => (
+          <li key={example}>
+            <button
+              type="button"
+              disabled={reading}
+              onClick={() => {
+                onChange(example);
+                document.getElementById('description')?.focus();
+              }}
+              className="min-h-11 py-1.5 text-left font-semibold text-brand hover:underline"
+            >
+              {example}
+            </button>
+          </li>
+        ))}
+      </ul>
+      <p id="description-note" className="mt-3 text-sm text-muted">
+        Your text and the lender names go to a free AI service. Nothing is saved until you press Save lender.
+      </p>
+    </form>
+  );
+}
+
+/** What the AI did, above the form it filled in. */
+function Reading({ described }: { described: NonNullable<Editing['described']> }) {
+  const { notes, trace } = described;
+  return (
+    <div className="mt-4 border-l-4 border-gold bg-wash px-5 py-4">
+      <p className="font-semibold">
+        Filled in by AI from your description. Check every value before you save.
+      </p>
+      {notes.length > 0 && (
+        <ul className="mt-2 list-disc space-y-1 pl-5">
+          {notes.map((note) => (
+            <li key={note}>{note}</li>
+          ))}
+        </ul>
+      )}
+      <p className="mt-2 text-sm text-muted">
+        Read by {trace.provider} in {(trace.durationMs / 1000).toFixed(1)} seconds.
+      </p>
+    </div>
+  );
+}
+
 interface FormProps {
   editing: Editing;
   errors: FieldError[];
@@ -263,6 +378,7 @@ function LenderForm({ editing, errors, problem, busy, onChange, onSubmit, onCanc
   return (
     <form onSubmit={onSubmit} noValidate aria-label={title} className="card p-5 sm:p-8">
       <h2 className="text-xl font-bold break-words">{title}</h2>
+      {editing.described && <Reading described={editing.described} />}
       <div className="mt-5 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
         <div className="col-span-full max-w-md">
           <label htmlFor="name" className="block font-semibold">
@@ -281,15 +397,21 @@ function LenderForm({ editing, errors, problem, busy, onChange, onSubmit, onCanc
           />
           <FieldHelp id="name-help" hint="Shown to brokers and clients" error={errorFor('name')} />
         </div>
-        {LENDER_FIELDS.map((field) => (
-          <NumberField
-            key={field.name}
-            field={field}
-            value={draft[field.name]}
-            error={errorFor(field.name)}
-            onChange={(value) => onChange({ ...draft, [field.name]: value })}
-          />
-        ))}
+        {LENDER_FIELDS.map((field) => {
+          const source = sourceOf(editing, field.name);
+          const isMissing = source !== null && draft[field.name] === '';
+          const isFound = source !== null && editing.described?.found[field.name] !== undefined;
+          return (
+            <NumberField
+              key={field.name}
+              field={source ? { ...field, hint: source } : field}
+              value={draft[field.name]}
+              error={errorFor(field.name)}
+              tone={isMissing ? 'missing' : isFound ? 'found' : undefined}
+              onChange={(value) => onChange({ ...draft, [field.name]: value })}
+            />
+          );
+        })}
       </div>
       <Problem text={problem} />
       <div className="mt-8 flex gap-3">
