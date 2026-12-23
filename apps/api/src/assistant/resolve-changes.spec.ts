@@ -903,3 +903,46 @@ describe('one amount for net and gross income', () => {
     expect(answerBoth(changes.slice(0, 1))).toMatchObject({ ok: false, reason: 'income_type_unclear' });
   });
 });
+
+describe('parts of a question that must not become a wrong change', () => {
+  // The real model proposed all of these.
+  it.each([
+    ['What if childcare costs stop?', 'childcare costs stop'],
+    ['What if school fees end?', 'school fees end'],
+    ['What if childcare expenses stop?', 'childcare expenses stop'],
+  ])('does not clear every living expense when one cost ends: %s', (question, quote) => {
+    const changes = [change('livingMonthly', 'set', 0, quote)];
+    expect(test(question, { changes })).toMatchObject({ reason: 'part_unmatched', detail: quote });
+  });
+
+  it('still accepts no living expenses at all', () => {
+    const changes = [change('livingMonthly', 'set', 0, 'no living expenses')];
+    expect(patchOf(test('What if they had no living expenses?', { changes }))).toEqual({
+      livingMonthly: '0',
+    });
+  });
+
+  it('asks for the new income when part of the question is about retiring', () => {
+    const changes = [change('rentMonthly', 'increase_by', 500, 'rent rises by $500 a month')];
+    const question = 'What if they retire and rent rises by $500 a month?';
+    expect(patchOf(test(question, { changes, left_out: 'they retire' }))).toBe('income_event');
+  });
+
+  it('leaves alone what the user says not to change', () => {
+    const why = 'Do not change my card limit to $5,000. Why is Lender B lower?';
+    expect(patchOf(test(why, { question_type: 'explain_result' }))).toEqual({});
+    const cards = change('cardLimits', 'set', 5000, 'change my card limit to $5,000');
+    expect(patchOf(test(why, { changes: [cards] }))).toBe('change_unclear');
+
+    const rent = change('rentMonthly', 'increase_by', 500, 'rent rose by $500');
+    const both = 'Don\u2019t reduce cards to $5,000, but what if rent rose by $500?';
+    expect(patchOf(test(both, { changes: [rent] }))).toEqual({ rentMonthly: '2900' });
+    expect(
+      patchOf(
+        test('Why not cut cards to $5,000?', {
+          changes: [change('cardLimits', 'set', 5000, 'cut cards to $5,000')],
+        }),
+      ),
+    ).toEqual({ cardLimits: '5000' });
+  });
+});
