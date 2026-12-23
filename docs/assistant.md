@@ -19,8 +19,10 @@ This describes the code as built. The first plan is in this file's Git history.
 | "What if card limits dropped to $5,000?" | Recalculates and shows each lender's change. The scenario changes only if the user presses **Use these details** |
 | "And for Lender B?" | Continues from the last question. The API returns what the next question may continue from, and the page sends it back. No chat is stored |
 | "And if it rose by $800 instead?" | A new amount for the same detail replaces the earlier one. It is added only if the words say so, such as "another" or "on top". The answer says what was kept or replaced |
-| "Take-home", after being asked net or gross | Uses the amounts from the question that was waiting. Anything else in that question is used, asked about or pointed out |
+| "Take-home" or "both", after being asked net or gross | Uses the amounts from the question that was waiting. Anything else in that question is used, asked about or pointed out |
 | "What must they earn to borrow $1 million?", "How low must card limits be to borrow $950,000?" | `work-backwards.ts` tries whole-dollar amounts in the real calculator, halving the range each time. It can solve for net and gross income, rent, living expenses and card limits |
+| "How would the repayment change over 25 years?" | Gives the repayment first, then the loan amounts. The same goes for what is left each month |
+| "Can they buy a $1.1 million house with a $200,000 deposit?" | Says that a deposit is not part of this, and to ask about the loan that is left |
 | "What is holding them back most?" | Names each lender's limit, then tests up to five fixed changes |
 | "They paid off the car loan" | Clears repayments and balances, and states the assumption that it is the only loan |
 | "They paid off the credit card" | Explains that lenders count the limit, not the balance |
@@ -42,7 +44,7 @@ Weekly, fortnightly and yearly amounts are converted as in the form, and the ans
 |---|---|
 | [evals-held-out.json](evals-held-out.json) | 26 questions written before the prompt was tuned |
 | [evals-review.json](evals-review.json) | 24 questions that two reviews found answered badly |
-| [evals-broker.json](evals-broker.json) | 23 follow-ups, target loans and everyday wordings |
+| [evals-broker.json](evals-broker.json) | 28 follow-ups, target loans and everyday wordings |
 
 Expected amounts come from [reference.csv](reference.csv) and a separate Python calculator. The score checks the type of answer, the changes and every amount, not the wording. An unavailable provider counts as a failure. After any change to the prompt or tools, raise `PROMPT_VERSION` and run every set again.
 
