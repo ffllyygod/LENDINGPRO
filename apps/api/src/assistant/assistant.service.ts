@@ -16,7 +16,7 @@ import {
   type RoutedReply,
 } from './provider-router.ts';
 import type { ToolCall } from './provider-client.ts';
-import { asksForAdvice, borrowingGoal, numberMentions } from './question.ts';
+import { asksForAdvice, borrowingGoal, hideLenderNames, numberMentions } from './question.ts';
 import { RateLimit } from '../common/rate-limit.ts';
 import { resolveChanges } from './resolve-changes.ts';
 import {
@@ -60,20 +60,26 @@ export class AssistantService {
 
     this.checkLimits(asker);
     this.answering.add(asker.session);
+    const names = ruleSet.rules.map((rule) => rule.name);
     const startedAt = Date.now();
     const requestId = randomUUID();
     let outcome = 'failed';
     try {
       const reply = await this.router.ask(
         {
-          system: systemPrompt(ruleSet.rules),
+          system: systemPrompt(names),
           question: request.question,
-          tools: toolDefinitions(ruleSet.rules.map((rule) => rule.key)),
+          tools: toolDefinitions(names),
           isUsable: ({ toolCalls }) => hasValidCalls(toolCalls, ruleSet),
         },
         { requestId, signal: asker.signal },
       );
-      const { tool, answer } = this.answer(reply, request.question, baseline, ruleSet);
+      const { tool, answer } = this.answer(
+        reply,
+        hideLenderNames(request.question, names),
+        baseline,
+        ruleSet,
+      );
       outcome = answer.kind;
       return {
         ...answer,
@@ -125,10 +131,12 @@ export class AssistantService {
     if (adviceCall || asksForAdvice(question)) return { tool: call.name, answer: decline('personal_advice') };
     if (extra.length > 0) return { tool: call.name, answer: clarify('one_question', mentions) };
 
-    const keys = ruleSet.rules.map((rule) => rule.key);
-    const proposal = parse(calculateArguments(keys), call.arguments);
-    const unknown = unknownLender(question, ruleSet);
-    if (unknown) return { tool: CALCULATE, answer: clarify('unknown_lender', mentions, unknown) };
+    const names = ruleSet.rules.map((rule) => rule.name);
+    const proposal = parse(calculateArguments(names), call.arguments);
+    if (namesUnknownLender(question)) {
+      const known = new Intl.ListFormat('en-AU').format(names);
+      return { tool: CALCULATE, answer: clarify('unknown_lender', mentions, known) };
+    }
 
     return { tool: CALCULATE, answer: this.calculate(proposal, question, baseline, ruleSet) };
   }
@@ -149,7 +157,8 @@ export class AssistantService {
     const fresh = run(baseline.inputs);
     if (proposal.question_type === 'find_biggest_constraint') return constraints(fresh, run);
     const goal = borrowingGoal(question, numberMentions(question));
-    return explain(fresh, proposal.lenders, proposal.topic, goal);
+    const keys = proposal.lenders?.map((name) => ruleSet.rules.find((rule) => rule.name === name)!.key);
+    return explain(fresh, keys, proposal.topic, goal);
   }
 
   /** All limits are checked before any provider is contacted. */
@@ -185,7 +194,7 @@ const unverified = () =>
 /** At least one call, only to our two tools, each with arguments that match its schema. */
 function hasValidCalls(calls: readonly ToolCall[], { rules }: RuleSet): boolean {
   const schemas = new Map<string, z.ZodType>([
-    [CALCULATE, calculateArguments(rules.map((rule) => rule.key))],
+    [CALCULATE, calculateArguments(rules.map((rule) => rule.name))],
     [RESPOND, respondArguments],
   ]);
   return (
@@ -210,16 +219,11 @@ function parse<T>(schema: { safeParse(value: unknown): { success: boolean; data?
   throw unverified();
 }
 
-/** "Lender Z" must be questioned, not quietly answered with other lenders. */
-function unknownLender(question: string, { rules }: RuleSet): string | null {
-  // "Which lender I use" is not about a Lender I.
-  const named = [...question.matchAll(/\blender ((?!I\b)[a-z0-9])\b(?!['’])/gi)].map((match) =>
-    match[1]!.toUpperCase(),
-  );
-  const names = rules.map((rule) => rule.name.toUpperCase());
-  if (named.every((letter) => names.includes(`LENDER ${letter}`))) return null;
-  return new Intl.ListFormat('en-AU').format(rules.map((rule) => rule.name));
-}
+/**
+ * "Lender Z" must be questioned, not quietly answered with other lenders. The
+ * known names are already hidden. "Which lender I use" is not about a Lender I.
+ */
+const namesUnknownLender = (question: string) => /\blender (?!I\b)[a-z0-9]\b(?!['’])/i.test(question);
 
 function toApiException(error: unknown): unknown {
   if (error instanceof NoProviderAvailable) {

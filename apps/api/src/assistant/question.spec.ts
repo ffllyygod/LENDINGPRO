@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { asksForAdvice, numberMentions, saysCardBalancePaid, saysLoansCleared } from './question.ts';
+import {
+  asksForAdvice,
+  hideLenderNames,
+  numberMentions,
+  saysCardBalancePaid,
+  saysLoansCleared,
+} from './question.ts';
 
 const read = (question: string) =>
   numberMentions(question).map(({ value, percent, meaning, direction, period }) => [
@@ -8,6 +14,19 @@ const read = (question: string) =>
     direction,
     period,
   ]);
+
+describe('hideLenderNames', () => {
+  const names = ['Lender B', 'Lender B Plus', 'Bank 24', 'Cards & Co.', 'A'];
+  it.each([
+    ['Why is Lender B Plus lower than lender b?', 'Why is the bank lower than the bank?'],
+    ['What if limits dropped to $24 for Bank 24?', 'What if limits dropped to $24 for the bank?'],
+    ['Is Bank 240 or Lender Bee here?', 'Is Bank 240 or Lender Bee here?'],
+    ['Why does Cards & Co. offer less?', 'Why does the bank offer less?'],
+    ['Explain Lender B\u2019s result with a $500 raise', 'Explain the bank\u2019s result with a $500 raise'],
+  ])('reads %j as %j', (question, expected) => {
+    expect(hideLenderNames(question, names)).toBe(expected);
+  });
+});
 
 describe('numberMentions', () => {
   it.each([

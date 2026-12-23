@@ -1,8 +1,7 @@
 import { z } from 'zod';
-import type { LenderRule } from '../contracts.ts';
 
 /** Increase when the prompt or a tool definition changes. It is logged with every call. */
-export const PROMPT_VERSION = 'ask-2';
+export const PROMPT_VERSION = 'ask-3';
 
 export const CALCULATE = 'calculate_borrowing_power';
 export const RESPOND = 'respond_without_numbers';
@@ -52,7 +51,8 @@ const change = z.strictObject({
 const optional = <T extends z.ZodType>(schema: T) =>
   schema.nullish().transform((value) => value ?? undefined);
 
-export const calculateArguments = (lenderKeys: readonly string[]) =>
+/** Lenders go by name, as in the question. Their database keys can differ and stay out of the prompt. */
+export const calculateArguments = (lenderNames: readonly string[]) =>
   z.strictObject({
     question_type: z
       .enum(['explain_result', 'test_change', 'find_biggest_constraint'])
@@ -62,7 +62,7 @@ export const calculateArguments = (lenderKeys: readonly string[]) =>
           'find_biggest_constraint: what limits this client most, or what would help them borrow more.',
       ),
     topic: optional(z.enum(TOPICS)).describe('For explain_result: the part of the result being asked about'),
-    lenders: optional(z.array(z.enum(lenderKeys)).max(20)).describe(
+    lenders: optional(z.array(z.enum(lenderNames)).max(20)).describe(
       'Lenders the question names. Leave out when it names none.',
     ),
     changes: optional(z.array(change).max(NUMERIC_FIELDS.length)).describe(
@@ -97,7 +97,7 @@ const inputSchema = (schema: z.ZodType) => {
 };
 
 /** Built from the same schemas that check the model's reply, so the two cannot drift apart. */
-export function toolDefinitions(lenderKeys: readonly string[]) {
+export function toolDefinitions(lenderNames: readonly string[]) {
   return [
     {
       type: 'function',
@@ -106,7 +106,7 @@ export function toolDefinitions(lenderKeys: readonly string[]) {
         description:
           'Runs the borrowing calculator for the client on screen, with or without changed details. ' +
           'Use it for every factual question about their amounts, lenders, limits or repayments.',
-        parameters: inputSchema(calculateArguments(lenderKeys)),
+        parameters: inputSchema(calculateArguments(lenderNames)),
       },
     },
     {
@@ -121,11 +121,12 @@ export function toolDefinitions(lenderKeys: readonly string[]) {
   ];
 }
 
-export function systemPrompt(lenders: readonly LenderRule[]): string {
+export function systemPrompt(lenderNames: readonly string[]): string {
+  const example = lenderNames[1] ?? lenderNames[0];
   return `You route a mortgage broker's question about one client's borrowing estimate to exactly one tool.
 You never answer in text and never do arithmetic. The calculator works out every figure.
 
-Lenders: ${lenders.map((lender) => `${lender.name} (key ${lender.key})`).join(', ')}
+Lenders: ${lenderNames.join(', ')}
 
 Client details that can change:
 - dependants: number of children or other dependants
@@ -157,12 +158,12 @@ Rules for changes:
 - Include every change the question asks for, and nothing else.
 
 Examples:
-"Why is Lender B lower?" -> ${CALCULATE} {"question_type":"explain_result","lenders":["B"]}
+"Why is ${example} lower?" -> ${CALCULATE} {"question_type":"explain_result","lenders":["${example}"]}
 "How are the repayments worked out?" -> ${CALCULATE} {"question_type":"explain_result","topic":"monthly_repayment"}
 "What if rent went up by $300 and they had no cards?" -> ${CALCULATE} {"question_type":"test_change","changes":[{"field":"rentMonthly","operation":"increase_by","value":300},{"field":"cardLimits","operation":"set","value":0}]}
 "What if the personal loan was gone?" -> ${CALCULATE} {"question_type":"test_change","pay_off_existing_loans":true}
 "Could they get $700,000?" -> ${CALCULATE} {"question_type":"explain_result"}
 "What could get them a bigger loan?" -> ${CALCULATE} {"question_type":"find_biggest_constraint"}
-"Is Lender A a good choice for them?" -> ${RESPOND} {"reason":"personal_advice"}
+"Is ${lenderNames[0]} a good choice for them?" -> ${RESPOND} {"reason":"personal_advice"}
 "What if their pay rose by $1,000?" -> ${RESPOND} {"reason":"income_type_unclear"}`;
 }
