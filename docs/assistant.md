@@ -27,6 +27,7 @@ This describes the code as built. The first plan is in this file's Git history.
 | "What is holding them back most?" | Names each lender's limit, then tests up to five fixed changes |
 | "They paid off the car loan" | Clears repayments and balances, and states the assumption that it is the only loan |
 | "They paid off the credit card" | Explains that lenders count the limit, not the balance |
+| "What if school fees end?" | Asks for the new living expenses. One cost that ends does not make them zero |
 | "They stopped paying rent" | Asks for the new living expenses, because the calculator only knows rent they receive |
 | "They got divorced" | Asks what changed, because the effect on income is unknown |
 | "Which lender should they choose?" | Declined by the model, and again by a fixed check if the model misses it |
@@ -39,13 +40,13 @@ Weekly, fortnightly and yearly amounts are converted as in the form, and the ans
 
 ## Evaluation
 
-`npm run eval` asks the ten questions in [evals.json](evals.json). Add `-- held-out`, `-- review` or `-- broker` for the other sets.
+`npm run eval` asks the ten questions in [evals.json](evals.json). Add `-- held-out`, `-- review` or `-- broker` for the other sets. Set `EVAL_GAP_SECONDS=20` if the free service refuses.
 
 | Set | Contents |
 |---|---|
 | [evals-held-out.json](evals-held-out.json) | 26 questions written before the prompt was tuned |
 | [evals-review.json](evals-review.json) | 24 questions that two reviews found answered badly |
-| [evals-broker.json](evals-broker.json) | 29 follow-ups, target loans and everyday wordings |
+| [evals-broker.json](evals-broker.json) | 30 follow-ups, target loans and everyday wordings |
 
 Expected amounts come from [reference.csv](reference.csv) and a separate Python calculator. The score checks the type of answer, the changes and every amount, not the wording. An unavailable provider counts as a failure. After any change to the prompt or tools, raise `PROMPT_VERSION` and run every set again.
 
