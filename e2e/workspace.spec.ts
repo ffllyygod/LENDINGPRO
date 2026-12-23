@@ -1,0 +1,205 @@
+import AxeBuilder from '@axe-core/playwright';
+import { type Page, expect, test } from '@playwright/test';
+
+const COUPLE = 'Couple with two children';
+
+async function loadCouple(page: Page) {
+  await page.goto('/');
+  await page.getByRole('button', { name: COUPLE }).click();
+  await expect(page.getByRole('heading', { name: /borrow up to \$935,000/ })).toBeVisible();
+}
+
+const row = (page: Page, name: RegExp) => page.getByRole('row', { name });
+const save = (page: Page) => page.getByRole('button', { name: 'Save', exact: true });
+const calculateAgain = (page: Page) => page.getByRole('button', { name: 'Calculate again' }).last();
+
+/** One short line per problem, so a failure is readable. */
+async function problems(page: Page) {
+  const { violations } = await new AxeBuilder({ page }).analyze();
+  return violations.flatMap(({ id, nodes }) => nodes.map((node) => `${id}: ${node.html.slice(0, 120)}`));
+}
+
+test('compares case 2 and explains lender B', async ({ page }) => {
+  await loadCouple(page);
+  await expect(row(page, /^Maximum/).getByRole('cell')).toHaveText([
+    /\$935,000Equal highest/,
+    '$926,000',
+    /\$935,000Equal highest/,
+  ]);
+  await expect(row(page, /^Monthly repayment/).getByRole('cell')).toHaveText([
+    '$5,660.01',
+    '$5,486.52',
+    '$5,781.30',
+  ]);
+  await expect(row(page, /^Limited by/).getByRole('cell')).toHaveText([/DTI/, /servicing/, /DTI/]);
+
+  await page.getByRole('button', { name: 'Show working for Lender B' }).click();
+  const working = page.getByRole('region', { name: /How Lender B/ });
+  await expect(working).toContainText('Lender minimum. Client declared $4,500');
+  await expect(working).toContainText('Left each month$7,380');
+  await expect(working).toContainText('$926,297.26');
+  await expect(working).toContainText('$1,095,000.00');
+});
+
+test('moves focus to the results, using the keyboard only', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: COUPLE }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: /\$935,000/ })).toBeFocused();
+});
+
+test('saves, survives a reload, reopens, edits and recalculates', async ({ page }) => {
+  await loadCouple(page);
+  await page.getByLabel('Scenario name').fill('Smith family');
+  await save(page).click();
+  await expect(page.getByText(/^Saved \d/)).toBeVisible();
+
+  await page.reload();
+  await page.getByRole('button', { name: 'Saved scenarios' }).click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: /Smith family/ })
+    .click();
+  await expect(page.getByLabel('Credit card limits')).toHaveValue('15,000');
+
+  await page.getByLabel('Credit card limits').fill('5000');
+  await expect(page.getByText('You changed the details below.')).toBeVisible();
+  await expect(save(page)).toBeDisabled();
+  await calculateAgain(page).click();
+  await expect(page.getByRole('heading', { name: /\$973,000/ })).toBeVisible();
+  await expect(page.getByText('Changes not saved')).toBeVisible();
+  await save(page).click();
+  await expect(page.getByText(/^Saved \d/)).toBeVisible();
+
+  await page.reload();
+  await page.getByRole('button', { name: 'Saved scenarios' }).click();
+  await expect(page.getByRole('button', { name: /Smith family.*\$973,000/ })).toBeVisible();
+});
+
+test('keeps edits when another tab saved first', async ({ page, context }) => {
+  await loadCouple(page);
+  await save(page).click();
+  await expect(page.getByText(/^Saved \d/)).toBeVisible();
+
+  const second = await context.newPage();
+  await second.goto('/');
+  await second.getByRole('button', { name: 'Saved scenarios' }).click();
+  await second
+    .getByRole('dialog')
+    .getByRole('button', { name: new RegExp(COUPLE) })
+    .click();
+  await second.getByLabel('Scenario name').fill('From tab two');
+  await save(second).click();
+  await expect(second.getByText(/^Saved \d/)).toBeVisible();
+
+  await page.getByLabel('Scenario name').fill('From tab one');
+  await save(page).click();
+  await expect(page.getByText('This scenario was saved in another tab.')).toBeVisible();
+  await expect(page.getByLabel('Scenario name')).toHaveValue('From tab one');
+  await page.getByRole('button', { name: 'Save as new' }).click();
+  await expect(page.getByText(/^Saved \d/)).toBeVisible();
+});
+
+test('hides saved scenarios from another browser', async ({ page, browser }) => {
+  await loadCouple(page);
+  await save(page).click();
+  await expect(page.getByText(/^Saved \d/)).toBeVisible();
+  const stranger = await (await browser.newContext()).newPage();
+  await stranger.goto('/');
+  await stranger.getByRole('button', { name: 'Saved scenarios' }).click();
+  await expect(stranger.getByText('Nothing saved yet.')).toBeVisible();
+});
+
+test('names every invalid field and keeps what was typed', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Calculate' }).click();
+  const summary = page.getByRole('alert').filter({ hasText: 'details need fixing' });
+  await expect(summary).toBeFocused();
+  await expect(summary.getByRole('link')).toHaveCount(9);
+
+  await loadCouple(page);
+  await page.getByLabel('Net income').fill('-5');
+  await calculateAgain(page).click();
+  await page.getByRole('link', { name: 'Net income cannot be negative' }).click();
+  await expect(page.getByLabel('Net income')).toBeFocused();
+  await expect(page.getByLabel('Net income')).toHaveValue('-5');
+  await expect(page.getByLabel('Gross income')).toHaveValue('160,000');
+});
+
+test('shows errors that only the API can find', async ({ page }) => {
+  await loadCouple(page);
+  await page.getByLabel('Dependants').fill('1.5');
+  await calculateAgain(page).click();
+  await expect(page.getByRole('link', { name: 'Number of dependants must be a whole number' })).toBeVisible();
+});
+
+test('explains a household with little or no capacity', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Single parent on a tight budget' }).click();
+  await expect(page.getByRole('heading', { name: /\$6,000/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Show working for Lender A' }).click();
+  await expect(page.getByRole('region', { name: /How Lender A/ })).toContainText(
+    'No money is left each month',
+  );
+  await expect(page.getByRole('region', { name: /How Lender A/ })).toContainText('−$150');
+
+  await page.getByLabel('Net income').fill('0');
+  await calculateAgain(page).click();
+  await expect(page.getByText('No lender can offer a loan with these details.')).toBeVisible();
+  await expect(page.getByText(/highest$/i)).toHaveCount(0);
+});
+
+test('keeps the form when the calculator is unreachable', async ({ page }) => {
+  await loadCouple(page);
+  await page.route('**/api/calculations', (route) => route.abort());
+  await page.getByLabel('Net income').fill('9000');
+  await calculateAgain(page).click();
+  await expect(page.getByText('The calculator can’t be reached.')).toBeVisible();
+  await expect(page.getByLabel('Net income')).toHaveValue('9,000');
+  await page.unroute('**/api/calculations');
+  await calculateAgain(page).click();
+  await expect(page.getByText('You changed the details below.')).toBeHidden();
+});
+
+test('says so when the server is slow to wake', async ({ page }) => {
+  await page.route('**/api/health', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 3_500));
+    await route.continue();
+  });
+  await page.goto('/');
+  await expect(page.getByText('The calculator is starting up.')).toBeVisible();
+  await expect(page.getByText('The calculator is starting up.')).toBeHidden();
+});
+
+test.describe('on a 360px phone', () => {
+  test.use({ viewport: { width: 360, height: 740 } });
+
+  test('shows all three amounts together without sideways scrolling', async ({ page }) => {
+    await loadCouple(page);
+    const amounts = page.getByRole('listitem').getByText(/^\$9\d\d,000$/);
+    await expect(amounts).toHaveText(['$935,000', '$926,000', '$935,000']);
+    for (const amount of await amounts.all()) await expect(amount).toBeInViewport();
+    await page.getByRole('button', { name: 'Show working for Lender B' }).click();
+    const widths = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
+    expect(widths[0]).toBeLessThanOrEqual(widths[1]!);
+  });
+});
+
+for (const width of [360, 1280]) {
+  test(`has no detectable accessibility problems at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Calculate' }).click();
+    await expect(page.getByText('details need fixing')).toBeVisible();
+    expect(await problems(page)).toEqual([]);
+
+    await loadCouple(page);
+    await page.getByRole('button', { name: 'Show working for Lender A' }).click();
+    await page.getByLabel('Net income').fill('9000');
+    expect(await problems(page)).toEqual([]);
+
+    await page.getByRole('button', { name: 'Saved scenarios' }).click();
+    await expect(page.getByText('Nothing saved yet.')).toBeVisible();
+    expect(await problems(page)).toEqual([]);
+  });
+}

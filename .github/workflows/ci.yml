@@ -61,6 +61,38 @@ jobs:
       - run: npm ci
       - run: npm run test:integration
 
+  e2e:
+    name: Browser tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: lendingpro
+          POSTGRES_PASSWORD: lendingpro
+          POSTGRES_DB: lendingpro
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U lendingpro"
+          --health-interval 2s --health-timeout 3s --health-retries 20
+    env:
+      DATABASE_URL: postgresql://lendingpro:lendingpro@localhost:5432/lendingpro
+      APP_ORIGIN: http://localhost:3000
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium-headless-shell
+      - run: npm run db:migrate && npm run db:seed
+      - run: npm run build
+      - run: npm run test:e2e
+
   docker:
     name: API Docker image
     runs-on: ubuntu-latest
