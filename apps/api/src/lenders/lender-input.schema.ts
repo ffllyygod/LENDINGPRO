@@ -73,7 +73,7 @@ export const saveLenderSchema = z
     } satisfies NewLenderRule,
   }));
 
-export const removeLenderSchema = z.strictObject({ rulesVersion: rulesVersionSchema });
+export const rulesVersionOnlySchema = z.strictObject({ rulesVersion: rulesVersionSchema });
 
 export const describeLenderSchema = z.strictObject({
   description: z
