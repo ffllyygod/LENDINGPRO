@@ -18,7 +18,7 @@
 **Decisions**
 - **No second formula for working backwards.** It tries whole-dollar amounts in the real calculator and halves the range each time, about 30 tries. A reversed formula would be faster, but it could disagree with the screen after someone changes a rule.
 - **Net and gross income are solved separately.** Net income sets the monthly budget, and gross income sets the DTI limit. The calculator has no tax rules to link them, so the answer says so.
-- **One question of memory, not the whole chat.** The page sends the last question and the details it ended with. Nothing is stored.
+- **A short memory.** The API returns what the next question may continue from, and the page sends it back. Nothing is stored. Older questions give meaning, such as the target loan, but never a new amount.
 - **The model quotes its source.** It sends the words behind each change. The server finds those words and reads the number from them. Most of the old word lists are gone.
 - **Undo is a new entry.** History is never rewritten. An old change can be undone only while the lender still has the rules it left behind.
 
@@ -26,6 +26,20 @@
 - Some prompt edits for new questions broke four old ones. All were fixed by clearer rules and examples with different wording. The test questions were not copied into the prompt.
 - The live release check looked for "Lender B" anywhere on the page. The first entry in the new history would have matched too and failed a release. It now looks at the lender's own card.
 - On a 360px phone, "$1,095,000" broke across two lines in the comparison. All tests passed. It was found by looking at the screen.
+
+**Bugs a second look found**
+
+A separate review of the finished code, the tests on GitHub and a new run of the real AI found these. All are fixed, with tests.
+
+| What the user would see | Cause |
+|---|---|
+| "Rent rose by $500", then "by $800 instead", gave $1,300 | Every follow-up added to the one before |
+| "Pay rose by $1,000 and cards dropped to $5,000", then "take-home", ignored the cards | Only the reply was checked for unused numbers, not the question it answered |
+| The third question in a row forgot the $1 million | Only one question was sent back |
+| "Which one, to or by?" was asked again after a clear answer | The answer was never read |
+| "Database unavailable" when two admins saved together | The new second read of the rules hid the real cause. It showed up in one test run on GitHub, and not in the local runs |
+| A removed lender could not come back after another was added | The new lender took its key |
+| "They stopped paying $2,000 rent" lowered rental income | The model chose the wrong detail, and nothing checked who pays the rent |
 
 **Changed expectation** — One review question, a divorce together with a new card limit, may now be calculated or asked about. Before, only calculating was accepted. Both are safe, but this makes that set slightly easier.
 
@@ -40,6 +54,8 @@ Checks that list known phrases never end. Each new wording needs another rule, a
 **Question** — Why not let the model work out the required income? It would be a guess that looks exact. The calculator can prove its answer: one dollar less is not enough.
 
 **To try** — Add the loan term to what can be worked backwards. Start at `SOLVABLE` in `work-backwards.ts`. Think first about whether a longer term always helps.
+
+**Question** — Why did 364 tests miss these? Each test asked one question, or one follow-up with the right answer. Nobody had tested a third question, a change of mind, or half an answer.
 
 **For the next AI** — After any prompt change, run all four question sets, not only the one being fixed. Look at new screens at 360px before calling them done. Entries 001 to 015 were reworded on this date to remove coaching. The facts and AI-use lines in them are unchanged.
 

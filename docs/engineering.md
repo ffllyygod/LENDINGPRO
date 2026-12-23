@@ -18,7 +18,7 @@ This describes the code as built. The first plan is in this file's Git history.
 
 - **Rules version.** A hash of all lender rules travels with each result. Saving, asking, editing and undoing send it back. If the rules have changed since, the API answers 409 and the user calculates again.
 - **Two people at once.** The version check, the change and its history row run in one serializable transaction, so one of them wins and the other gets a clear conflict. Saving a scenario uses its revision number in the same way.
-- **Undo.** Allowed only while the lender still has the rules that the change left behind. Otherwise it could overwrite newer work.
+- **Undo.** Allowed only while the lender still has the rules that the change left behind. Otherwise it could overwrite newer work. A new lender takes a key that no lender has had, while any are left, so a removal can still be undone.
 - **Ownership.** The cookie is 256 random bits, and only its digest is stored. Another browser gets 404 for a scenario it does not own.
 
 ## Routes
