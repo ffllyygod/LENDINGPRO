@@ -6,6 +6,7 @@ import {
   HttpCode,
   HttpStatus,
   Param,
+  ParseIntPipe,
   Post,
   Put,
   Res,
@@ -15,10 +16,10 @@ import type { Response } from 'express';
 import type { z } from 'zod';
 import { OriginGuard } from '../common/origin.guard.ts';
 import { ZodPipe } from '../common/zod.pipe.ts';
-import type { LenderDraft, LenderRules } from '../contracts.ts';
+import type { LenderChange, LenderDraft, LenderRules } from '../contracts.ts';
 import { AdminGuard } from './admin.guard.ts';
 import { LenderDraftService } from './lender-draft.service.ts';
-import { describeLenderSchema, removeLenderSchema, saveLenderSchema } from './lender-input.schema.ts';
+import { describeLenderSchema, rulesVersionOnlySchema, saveLenderSchema } from './lender-input.schema.ts';
 import { LenderService } from './lender.service.ts';
 
 type SaveLender = z.output<typeof saveLenderSchema>;
@@ -34,6 +35,21 @@ export class LendersController {
   @Get()
   list(): Promise<LenderRules> {
     return this.lenders.list();
+  }
+
+  @Get('history')
+  history(): Promise<LenderChange[]> {
+    return this.lenders.history();
+  }
+
+  @Post('history/:id/undo')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(AdminGuard)
+  undo(
+    @Param('id', ParseIntPipe) id: number,
+    @Body(new ZodPipe(rulesVersionOnlySchema)) { rulesVersion }: { rulesVersion: string },
+  ): Promise<LenderRules> {
+    return this.lenders.undo(id, rulesVersion);
   }
 
   /** Lets the page check a password before showing the form. Every change checks it again. */
@@ -76,7 +92,7 @@ export class LendersController {
   @UseGuards(AdminGuard)
   remove(
     @Param('key') key: string,
-    @Body(new ZodPipe(removeLenderSchema)) { rulesVersion }: { rulesVersion: string },
+    @Body(new ZodPipe(rulesVersionOnlySchema)) { rulesVersion }: { rulesVersion: string },
   ): Promise<LenderRules> {
     return this.lenders.remove(key, rulesVersion);
   }

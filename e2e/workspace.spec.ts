@@ -170,7 +170,7 @@ test('keeps the work on screen during a visit to the lender rules', async ({ pag
 test('asks for a new calculation when the lender rules changed during the visit', async ({ page }) => {
   await loadCouple(page);
   await page.getByRole('link', { name: 'Lender rules', exact: true }).click();
-  await expect(page.getByText('5.89%')).toBeVisible();
+  await expect(page.getByText('5.89%', { exact: true })).toBeVisible();
   await page.route('**/api/lenders', async (route) => {
     const rules = (await (await route.fetch()).json()) as object;
     return route.fulfill({ json: { ...rules, rulesVersion: 'edited-meanwhile' } });
@@ -286,4 +286,46 @@ test('a save survives a slow first answer', async ({ page }) => {
   await page.getByRole('button', { name: 'Saved scenarios' }).click();
   await expect(page.getByRole('dialog').getByText('Nothing saved yet')).toBeHidden();
   await expect(page.getByRole('dialog').getByRole('listitem')).toHaveCount(1);
+});
+
+test('compares two saved scenarios side by side, on a phone too', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await loadCouple(page);
+  await page.getByLabel('Scenario name').fill('As they are');
+  await save(page).click();
+  await expect(page.getByText(/^Saved \d/)).toBeVisible();
+  await page.getByLabel('Credit card limits').fill('5000');
+  await calculateAgain(page).click();
+  await expect(page.getByRole('heading', { name: /\$973,000/ })).toBeVisible();
+  await page.getByLabel('Scenario name').fill('Cards cut');
+  await page.getByRole('button', { name: 'Save as new' }).click();
+  await expect(page.getByText(/^Saved \d/)).toBeVisible();
+
+  await page.getByRole('button', { name: 'Saved scenarios' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Compare two' }).click();
+  await expect(dialog.getByRole('button', { name: 'Compare', exact: true })).toBeDisabled();
+  await dialog.getByRole('checkbox', { name: /As they are/ }).check();
+  await dialog.getByRole('checkbox', { name: /Cards cut/ }).check();
+  await dialog.getByRole('button', { name: 'Compare', exact: true }).click();
+
+  await expect(dialog.getByRole('heading', { name: 'As they are and Cards cut' })).toBeFocused();
+  const amounts = dialog.getByRole('table', { name: 'Maximum borrowing' });
+  await expect(amounts.getByRole('row', { name: '$926,000 $973,000 +$47,000' })).toBeVisible();
+  await expect(amounts.getByRole('row', { name: '$935,000 $973,000 +$38,000' })).toBeVisible();
+  const details = dialog.getByRole('table', { name: 'Client details that differ' });
+  await expect(details.getByRole('row', { name: '$15,000 $5,000' })).toBeVisible();
+  const widths = await dialog.evaluate((element) => [element.scrollWidth, element.clientWidth]);
+  expect(widths[0]).toBeLessThanOrEqual(widths[1]!);
+  expect(await problems(page)).toEqual([]);
+});
+
+test('points out unlikely income without stopping the estimate', async ({ page }) => {
+  await loadCouple(page);
+  const warning = page.getByText(/^Take-home pay adds up to \$600,000 a year/);
+  await expect(warning).toHaveCount(0);
+  await page.getByLabel('Net income', { exact: true }).fill('50000');
+  await calculateAgain(page).click();
+  await expect(warning).toBeVisible();
+  await expect(page.getByRole('heading', { name: /borrow up to/ })).toBeVisible();
 });

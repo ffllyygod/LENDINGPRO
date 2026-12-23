@@ -30,11 +30,11 @@
 
 **Simplified** — One shared password, no user accounts, and no screen for past changes. Each change is written to the server log with the action and the lender, but not who made it.
 
-## For you to learn
+## What this taught
 
 Two people editing the same record is a race. Reading the version and then writing is not enough, because both can read before either writes. The check and the write run in one serializable transaction, so PostgreSQL makes one of them fail. See `change()` in `lender.service.ts`.
 
-**Live exercise** — Add a rule such as a maximum loan amount for each lender. You will touch the Prisma schema and a migration, `lender-rules.ts`, `calculate.ts`, `lender-input.schema.ts` and `lender-draft.ts`. Write the failing calculator test first.
+**To try** — Add a rule such as a maximum loan amount for each lender. You will touch the Prisma schema and a migration, `lender-rules.ts`, `calculate.ts`, `lender-input.schema.ts` and `lender-draft.ts`. Write the failing calculator test first.
 
 **For the next AI** — Browser tests share one database, so they must not change lender rules. They use scripted replies. The integration tests cover the real changes.
 

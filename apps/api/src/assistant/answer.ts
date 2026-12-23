@@ -7,39 +7,54 @@ import type {
   InputField,
   LenderEvidence,
   LenderResult,
+  LenderTarget,
   ScenarioInputs,
+  TargetNeed,
 } from '../contracts.ts';
-import type { NumberMention } from './question.ts';
 import { COUNTED_PER } from '../common/pay-period.ts';
 import { scenarioInputsSchema } from '../common/inputs.schema.ts';
-import { type ChangeNote, type ClarifyReason, listChanges } from './resolve-changes.ts';
-import type { RespondReason, Topic } from './tools.ts';
+import { listChanges } from '../common/input-changes.ts';
+import type { ChangeNote } from './resolve-changes.ts';
+import type { Topic } from './tools.ts';
 import {
   budgetDifferences,
   budgetSentence,
+  amountOf,
   changeSentence,
   dtiSentence,
   either,
+  fieldName,
   limitSentence,
   limitWords,
   list,
   money,
   percent,
   perPeriod,
+  sharedDtiSentence,
   wholeMoney,
   years,
 } from './wording.ts';
 
 /** Everything about an answer except how it was produced. */
-export type Answer = Omit<AskResponse, 'trace'>;
+export type Answer = Omit<AskResponse, 'trace' | 'next'>;
 
-const EMPTY = {
+/** The results on screen, the results with the user's changes, and what those changes are. */
+export interface Tested {
+  before: CalculationResponse;
+  after: CalculationResponse;
+  changes: InputChange[];
+  notes: ChangeNote[];
+}
+
+/** For the parts an answer does not have. */
+export const EMPTY = {
   notes: [],
   changes: [],
   lenders: [],
   variant: null,
   highestChange: null,
   experiments: [],
+  targets: [],
   suggestions: [],
 } satisfies Omit<Answer, 'kind' | 'answer'>;
 
@@ -76,7 +91,7 @@ export function explain(
     // One named lender is only meaningful next to another, so bring in the one it is measured against.
     const others = focus.length === 1 ? comparator(calculation, focus[0]!) : [];
     const shown = [...focus, ...others];
-    answer.push(...shown.map((result) => limitSentence(result, calculation.inputs)));
+    answer.push(...limitSentences(shown, calculation.inputs));
     if (shown.length === 2) answer.push(...differences(shown[0]!, shown[1]!));
     const tied = calculation.results.find(
       (result) => !shown.includes(result) && calculation.leaderKeys.includes(result.lenderKey),
@@ -92,6 +107,18 @@ export function explain(
     answer.push(standing(calculation, focus));
   }
   return { ...EMPTY, kind: 'explain', answer, lenders: evidence(calculation, calculation) };
+}
+
+/** Lenders held to the same debt-to-income figure share one sentence. */
+function limitSentences(results: readonly LenderResult[], inputs: ScenarioInputs): string[] {
+  const groups = Map.groupBy(results, (result) =>
+    result.limit === 'dti' && result.zeroReasons.length === 0
+      ? `${result.maxDtiMultiple} ${result.dtiLimit}`
+      : result.lenderKey,
+  );
+  return [...groups.values()].map((group) =>
+    group.length === 1 ? limitSentence(group[0]!, inputs) : sharedDtiSentence(group, inputs),
+  );
 }
 
 /** Answers "could they borrow $1m?" by comparing it with the amounts already calculated. */
@@ -209,22 +236,21 @@ function topicSentence(
 // ---- What a change does
 
 export function whatIf(
-  before: CalculationResponse,
-  after: CalculationResponse,
-  changes: InputChange[],
-  notes: ChangeNote[],
+  { before, after, changes, notes }: Tested,
   goal: Decimal | null = null,
+  lenderKeys: readonly string[] = [],
 ): Answer {
-  const lenders = evidence(after, before);
   const highestChange = new Decimal(after.highestMaximum).minus(before.highestMaximum);
+  const highest = highestSentence(before, after, highestChange);
+  const moves = effects(before, after, lenderKeys);
   const answer =
     changes.length === 0
       ? ['The client details already match that, so nothing changes.']
       : [
           changes.map(changeSentence).join(' '),
-          ...(goal ? [goalSentence(after, after.results, goal)] : []),
-          highestSentence(before, after, highestChange),
-          ...effects(before, after),
+          ...(goal ? [goalSentence(after, withKeys(after, lenderKeys), goal)] : []),
+          // A lender that was asked about comes before the overall picture.
+          ...(lenderKeys.length > 0 ? [...moves, highest] : [highest, ...moves]),
         ];
   return {
     ...EMPTY,
@@ -232,11 +258,68 @@ export function whatIf(
     answer,
     notes: notes.map((note) => noteText(note, before.inputs)),
     changes,
-    lenders,
+    lenders: evidence(after, before),
     variant: after,
     highestChange: highestChange.toFixed(2),
   };
 }
+
+/** Any other answer about changed details says what changed, and can be put on screen too. */
+export function continued(answer: Answer, { before, after, changes, notes }: Tested): Answer {
+  const allNotes = [...notes.map((note) => noteText(note, before.inputs)), ...answer.notes];
+  if (changes.length === 0) return { ...answer, notes: allNotes };
+  return {
+    ...answer,
+    answer: [changes.map(changeSentence).join(' '), ...answer.answer],
+    notes: allNotes,
+    changes,
+    lenders: evidence(after, before),
+    variant: after,
+  };
+}
+
+// ---- What a target loan would take
+
+export function answerTarget(targets: LenderTarget[], target: Decimal): Answer {
+  const isIncome = targets[0]!.needs.length > 1;
+  const reached = targets.filter((one) => one.reachesNow).map((one) => one.lenderName);
+  // One lender gets a sentence. Several are easier to compare in the list beside the answer.
+  const overall =
+    reached.length > 0
+      ? `${list(reached)} already ${reached.length === 1 ? 'offers' : 'offer'} ${money(target)} or more.`
+      : `No lender offers ${money(target)} now.`;
+  return {
+    ...EMPTY,
+    kind: 'target',
+    answer:
+      targets.length === 1
+        ? [targetSentence(targets[0]!, target)]
+        : [reached.length === targets.length ? overall : `${overall} Here is what each one would need.`],
+    notes: isIncome
+      ? [
+          'Net and gross income are worked out separately, because each sets its own limit. In real life they rise together, so use the higher of the two pay rises.',
+        ]
+      : ['Every other detail stays the same.'],
+    targets,
+  };
+}
+
+function targetSentence({ lenderName, reachesNow, needs }: LenderTarget, target: Decimal): string {
+  if (reachesNow) return `${lenderName} already offers ${money(target)} or more.`;
+  const impossible = needs.find((need) => need.needed === null);
+  if (impossible) {
+    return `${lenderName} can’t reach ${money(target)} by changing ${fieldName(impossible.field)} alone.`;
+  }
+  const parts = needs.map((need) => (need.isEnough ? enoughWords(need) : neededWords(need)));
+  return `For ${money(target)} from ${lenderName}, ${parts.join(', and ')}.`;
+}
+
+function neededWords({ field, needed, change }: TargetNeed): string {
+  const isLess = change!.startsWith('-');
+  return `${fieldName(field)} must be ${isLess ? 'at most' : 'at least'} ${amountOf(field, needed!)}, ${money(change!)} ${isLess ? 'less' : 'more'} than now`;
+}
+const enoughWords = ({ field, current }: TargetNeed) =>
+  `${fieldName(field)} of ${amountOf(field, current)} is already enough`;
 
 function highestSentence(before: CalculationResponse, after: CalculationResponse, change: Decimal): string {
   const leaders = names(after.results.filter((result) => after.leaderKeys.includes(result.lenderKey)));
@@ -253,10 +336,15 @@ function highestSentence(before: CalculationResponse, after: CalculationResponse
 }
 
 /** One sentence per lender that moves, then one per reason for those that don't. */
-function effects(before: CalculationResponse, after: CalculationResponse): string[] {
+function effects(
+  before: CalculationResponse,
+  after: CalculationResponse,
+  lenderKeys: readonly string[],
+): string[] {
   const moved: string[] = [];
   const unmoved = new Map<string, LenderResult[]>();
   after.results.forEach((now, index) => {
+    if (lenderKeys.length > 0 && !lenderKeys.includes(now.lenderKey)) return;
     const was = before.results[index]!;
     const change = new Decimal(now.maximum).minus(was.maximum);
     if (change.isZero()) {
@@ -317,6 +405,10 @@ function noteText(note: ChangeNote, inputs: ScenarioInputs): string {
     }
     case 'number_unused':
       return `${money(note.amount)} in your question wasn’t used as a change.`;
+    case 'part_unused':
+      return `“${note.text}” in your earlier question wasn’t used.`;
+    case 'replaced':
+      return `This replaces the earlier change to ${new Intl.ListFormat('en-AU').format(note.fields.map(fieldName))}.`;
   }
 }
 
@@ -411,132 +503,3 @@ export function constraints(
 }
 
 const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
-
-// ---- When no calculation is made
-
-export function clarify(
-  reason: ClarifyReason | 'one_question' | 'unknown_lender' | 'repayment_amount',
-  mentions: readonly NumberMention[],
-  detail?: string,
-): Answer {
-  const reply = (answer: string, suggestions: string[] = []): Answer => ({
-    ...EMPTY,
-    kind: 'clarify',
-    answer: [answer],
-    suggestions,
-  });
-  switch (reason) {
-    case 'income_type_unclear': {
-      const change = mentions.find((mention) => mention.isAmount || mention.percent);
-      const way = change?.direction === 'down' ? 'falls' : 'rises';
-      const by = change && change.meaning !== 'target' ? change : null;
-      const suggestions = by?.percent
-        ? [
-            `What if net income ${way} by ${by.value.toFixed()}%?`,
-            `What if gross income ${way} by ${by.value.toFixed()}%?`,
-          ]
-        : by && by.period !== 'other'
-          ? by.period === 'month'
-            ? [`What if net income ${way} by ${money(by.value)} a month?`]
-            : [`What if gross income ${way} by ${money(by.value)} a year?`]
-          : [];
-      return reply(
-        'Is that net income (take-home, a month) or gross income (before tax, a year)? ' +
-          'It matters: net income sets the monthly budget, and gross income sets the debt-to-income (DTI) limit.',
-        suggestions,
-      );
-    }
-    case 'period_unclear':
-      return reply('Please give that as an amount a week, a fortnight, a month or a year.');
-    case 'whole_years':
-      return reply('The calculator uses whole years. What loan term should I test, in years?', [
-        'What if the loan term was 25 years?',
-      ]);
-    case 'negative_amount':
-      return reply(
-        'Amounts can’t be negative. Give the new amount, or say how much it falls by, such as "expenses fall by $500 a month".',
-      );
-    case 'who_applies':
-      return reply(
-        'That changes who is applying, and probably their income and expenses too. Say whether one or two people are applying, and give any new amounts.',
-        ['What if only one of them applied?'],
-      );
-    case 'income_event':
-      return reply(
-        'That changes income, but I can’t guess the new amount. Tell me the new net income a month and gross income a year.',
-      );
-    case 'one_off':
-      return reply(
-        'This estimate counts regular income only, so a one-off amount or savings don’t change it. If the extra income is regular, tell me the new net income a month and gross income a year.',
-      );
-    case 'repayment_amount':
-      return reply('I can show the repayment on each lender’s maximum, but not on another loan amount.', [
-        'How is the monthly repayment worked out?',
-      ]);
-    case 'to_or_by':
-      return reply(
-        'Is that the new amount, or the size of the change? For example, "to $5,000" or "by $5,000".',
-      );
-    case 'card_balance':
-      return reply(
-        'Paying off a card doesn’t change these results. Lenders count the card’s limit, not what is owed on it. Closing the card or lowering its limit would.',
-        ['What if they closed all their credit cards?'],
-      );
-    case 'part_of_cards':
-      return reply(
-        'Which card limits would be left? The calculator uses the total across all cards, so tell me the new total or how much it falls by.',
-        ['What if card limits dropped by $5,000?'],
-      );
-    case 'part_of_loan':
-      return reply(
-        'Is every loan fully paid off, or only part of the debt? If something is still owed, tell me the new total balance and the new monthly repayments.',
-      );
-    case 'part_unmatched':
-      return reply(
-        'I could only match part of that, so I haven’t calculated it. Try one change at a time, naming the detail and its amount.',
-        ['What if card limits dropped to $5,000?', 'What if rental income rose by $500 a month?'],
-      );
-    case 'percent_of_zero':
-      return reply(
-        'That amount is $0 now, so a percentage makes no difference. Give the new amount instead.',
-      );
-    case 'rent_paid':
-      return reply(
-        'Rental income here is rent the client receives from an investment property. Rent they pay is part of living expenses, so tell me the new monthly living expenses instead.',
-      );
-    case 'no_loans':
-      return reply('There are no existing loans in the client details, so there is nothing to pay off.');
-    case 'not_allowed':
-      return reply(
-        `I can’t test that change. ${detail ?? 'The new amount is outside what the calculator accepts'}.`,
-      );
-    case 'one_question':
-      return reply('Please ask about one change or one question at a time.');
-    case 'unknown_lender':
-      return reply(`I only have ${detail ?? 'the lenders on screen'}. Which one do you mean?`);
-    case 'change_unclear':
-      return reply(
-        'I couldn’t match that to a change I can test. Name the detail and the amount, as in these examples.',
-        ['What if card limits dropped to $5,000?', 'What if rental income rose by $500 a month?'],
-      );
-  }
-}
-
-const FACTUAL_QUESTIONS = [
-  'Why do the lenders offer different amounts?',
-  'What is holding this client back most?',
-];
-
-export function decline(
-  reason: Extract<RespondReason, 'personal_advice' | 'unrelated' | 'lender_rules'>,
-): Answer {
-  const text = {
-    personal_advice:
-      'I can’t advise on whether to buy, borrow or choose a lender. I can explain these estimates, compare the lenders or test a change to the client’s details.',
-    unrelated:
-      'I can only help with this borrowing estimate: why the amounts are what they are, how the lenders differ, and what a change would do.',
-    lender_rules:
-      'I can’t change interest rates or lender rules, or work backwards from a target loan. I can test a change to the client’s own details, such as income, expenses, loans, cards or the loan term.',
-  }[reason];
-  return { ...EMPTY, kind: 'decline', answer: [text], suggestions: FACTUAL_QUESTIONS };
-}

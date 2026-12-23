@@ -1,11 +1,15 @@
 import { Decimal } from 'decimal.js';
 import type { PayPeriod } from '../contracts.ts';
+import type { Topic } from './tools.ts';
 
 /**
- * Reads the numbers in a question without any AI. The model's proposed change
- * is only accepted if it agrees with what is found here.
+ * Reads the numbers in a question without any AI. The model says what a number
+ * is for. This says what was written: the amount, its unit, and "to" or "by".
  */
 export interface NumberMention {
+  /** Where it is in the text, to match it with the words the model quoted. */
+  start: number;
+  end: number;
   value: Decimal;
   percent: boolean;
   /** Written as money or in thousands, so it is clearly an amount. */
@@ -19,14 +23,8 @@ export interface NumberMention {
   inMonths: boolean;
   /** Written with a minus sign, or as "negative $500". */
   negative: boolean;
-  /** "Could they borrow $1m?" names a goal, not a change. */
-  isGoal: boolean;
-  /** "Do not change it to $5,000." */
-  negated: boolean;
   /** An everyday word such as "one of them", which is probably not an amount. */
   isLoose: boolean;
-  /** The part of the question it belongs to. */
-  clause: string;
 }
 
 const NUMBER =
@@ -58,8 +56,20 @@ function wordsToNumber(words: string): number {
   }
   return total + group;
 }
-const ANOTHER_CHILD =
-  /\b(?:a|an|another|extra)\s+(?:new\s+|extra\s+|third\s+|second\s+)?(?:child|kid|baby|dependant|dependent)\b/i;
+
+/** Amounts said without a number. */
+const IMPLIED = [
+  {
+    words:
+      /\b(?:a|an|another|extra)\s+(?:new\s+|extra\s+|third\s+|second\s+)?(?:child|kid|baby|dependant|dependent)\b/i,
+    value: 1,
+    percent: false,
+    direction: 'up',
+  },
+  { words: /\btwins\b/i, value: 2, percent: false, direction: 'up' },
+  { words: /\b(?:halv(?:e|es|ed|ing)|(?:by|in) half)\b/i, value: 50, percent: true, direction: 'down' },
+  { words: /\bdoubl(?:e|es|ed|ing)\b/i, value: 100, percent: true, direction: 'up' },
+] as const;
 
 const UP =
   /\b(?:increas\w*|ris(?:e|es|en|ing)|rose|rais\w*|grow\w*|grew|up|add\w*|more|extra|another|higher|(?<!no\s)longer|gains?|gained|doubl\w*)\b/i;
@@ -76,9 +86,6 @@ const DIFFERENCE_AFTER =
 /** "Another card with a $10,000 limit" adds to what they have. "A new card limit" replaces it. */
 const NEW_DEBT =
   /\b(?:another|new|extra|additional|second)\b[^.?!]{0,30}?\b(?:cards?|loans?)\b(?!\s+(?:limits?|balances?|repay\w*|payments?|terms?))/i;
-/** "Could they borrow $1m?" names a goal, not a change. */
-const GOAL_BEFORE =
-  /\b(?:gets?|reach(?:es)?|borrow(?:ing)?|afford|qualify|offers?|lends?)\b(?:\s+(?:up|to|for|over|above|at least))*\s+(?:an?\s+)?$/i;
 
 const CLAUSE_BREAK = /[,;:?!.]\s|\s(?:and|but|then|while|as well as)\s/gi;
 /** How far to look for "a month" after a number: to the next number or the next thought. */
@@ -97,13 +104,8 @@ const factorOf = (scale: string | undefined) => {
   return /^m/i.test(scale) ? 1e6 : /^b/i.test(scale) ? 1e9 : 1e12;
 };
 
-const NOT_CHANGED =
-  /\b(?:do\s+not|don['\u2019]?t|never|without|instead\s+of)\s+(?:chang|touch|set|mov|alter|adjust|reduc|increas|rais|lower|cut|drop)\w*/i;
-
-/** Splits a question into its separate thoughts. */
-export const clausesOf = (question: string) => question.split(CLAUSE_BREAK);
-
-const clauseAround = (text: string, index: number): string => {
+/** The words around a position, up to the next break in the sentence. */
+export const clauseAround = (text: string, index: number): string => {
   let start = 0;
   // A comma inside 5,000 is not a break, so a break needs a following space.
   for (const match of text.matchAll(CLAUSE_BREAK)) {
@@ -154,9 +156,10 @@ export function numberMentions(question: string): NumberMention[] {
     const countsYears = inMonths || /^[\s-]*(?:years?|yrs?)\b/i.test(after);
     const isNewDebt = NEW_DEBT.test(clause) && !countsYears && !/\bto\s+$/i.test(before);
     const isDifference = DIFFERENCE_AFTER.test(after) || DIFFERENCE_BEFORE.test(before) || isNewDebt;
-    const isGoal = !percent && GOAL_BEFORE.test(before);
-    const isTarget = TARGET_BEFORE.test(before) && !isGoal;
+    const isTarget = TARGET_BEFORE.test(before);
     mentions.push({
+      start: index,
+      end: index + length,
       value,
       percent,
       isAmount,
@@ -165,10 +168,7 @@ export function numberMentions(question: string): NumberMention[] {
       period: periodOf(after, clause),
       inMonths,
       negative: /(?:^|[\s($])[-−]\$?$|\b(?:negative|minus)\s+$/i.test(before),
-      isGoal,
-      negated: NOT_CHANGED.test(clause),
       isLoose: isWord && !percent && !isAmount && !isDifference && !countsPeople && !countsYears,
-      clause,
     });
   };
 
@@ -191,8 +191,12 @@ export function numberMentions(question: string): NumberMention[] {
     });
   }
 
-  const implied = (value: number, percent: boolean, direction: 'up' | 'down') =>
+  for (const { words, value, percent, direction } of IMPLIED) {
+    const match = words.exec(question);
+    if (!match) continue;
     mentions.push({
+      start: match.index,
+      end: match.index + match[0].length,
       value: new Decimal(value),
       percent,
       isAmount: false,
@@ -201,15 +205,9 @@ export function numberMentions(question: string): NumberMention[] {
       period: null,
       inMonths: false,
       negative: false,
-      isGoal: false,
-      negated: false,
       isLoose: false,
-      clause: '',
     });
-  if (ANOTHER_CHILD.test(question)) implied(1, false, 'up');
-  if (/\btwins\b/i.test(question)) implied(2, false, 'up');
-  if (/\b(?:halv(?:e|es|ed|ing)|(?:by|in) half)\b/i.test(question)) implied(50, true, 'down');
-  if (/\bdoubl(?:e|es|ed|ing)\b/i.test(question)) implied(100, true, 'up');
+  }
   return mentions;
 }
 
@@ -229,134 +227,18 @@ export function hideLenderNames(question: string, names: readonly string[]): str
   );
 }
 
-const LOAN = /\b(?:loans?|debts?|car|mortgage|hecs|help debt)\b/i;
-const CLEARED =
-  /\b(?:pa(?:y|ys|id|ying)\b.{0,40}?\b(?:off|out)|clear(?:s|ed|ing)?|settle[ds]?|eliminate[ds]?|get(?:ting)? rid of|got rid of|remove[ds]?|gone|finish(?:ed)?|without|no longer|no|zero|nothing)\b/i;
-const CARD_PAID =
-  /\b(?:paid|paying|clear(?:s|ed|ing)?|settle[ds]?|pays?\s+(?:\$?[\d,.]+k?\s+)?(?:off|down|out))\b(?:(?!\b(?:kept|keep\w*|leav\w+)\b)[^.?!])*\bcards?\b|\bcards?\b[^.?!]*\b(?:paid|cleared|settled)\b/i;
-const CARD_DEBT =
-  /\bcards?\s+(?:balances?|debts?|bills?)\b|\b(?:owe[ds]?|owing|balances?)\s+on\s+(?:\w+\s+){0,3}cards?\b/i;
-const CARD_CLOSED = /\b(?:clos\w+|cancel\w*|cut\w* up)\b/i;
-const CARD_RESIZED = /\b(?:cut\w*|reduc\w*|lower\w*|drop\w*|halv\w*|rais\w*|increas\w*)\b/i;
-
-/** True when the question says a loan ends, rather than only mentioning one. */
-export const saysLoansCleared = (question: string) =>
-  LOAN.test(question) && (CLEARED.test(question) || /\$?\b0\b/.test(question));
-
-const PAID_OFF =
-  /\bpa(?:y|ys|id|ying)\b.{0,40}?\b(?:off|out)\b|\b(?:clear(?:s|ed|ing)?|settle[ds]?|eliminate[ds]?|rid of|gone|finish(?:ed)?)\b/i;
-/**
- * "Loan repayments fell to $0" is one part of a loan, as in a payment holiday.
- * Only "paid off" or "no car loan" ends the whole loan.
- */
-export function namesOneLoanPart(question: string): 'repaymentsMonthly' | 'loanBalances' | null {
-  if (PAID_OFF.test(question)) return null;
-  const zeroPart = clausesOf(question).filter(
-    (clause) => NONE.test(clause) || /(?<![\d.,])\$?0\b/.test(clause),
-  );
-  const repayments = zeroPart.some((clause) => /\b(?:repay\w*|payments?|instal\w*)\b/i.test(clause));
-  const balances = zeroPart.some((clause) => /\bbalances?\b|\bow(?:e|es|ed|ing)\b/i.test(clause));
-  if (repayments === balances) return null;
-  return repayments ? 'repaymentsMonthly' : 'loanBalances';
-}
-
-/** Paying a card balance changes nothing: lenders count the limit. */
-export const saysCardBalancePaid = (question: string) =>
-  !/\blimits?\b/i.test(question) &&
-  !CARD_CLOSED.test(question) &&
-  (CARD_DEBT.test(question) || (CARD_PAID.test(question) && !CARD_RESIZED.test(question)));
-
-/** "Closed one of their cards" or "cancelled a $5,000 card" leaves others open. */
-export const saysSomeCards = (question: string) =>
-  /(?<!\b(?:without|have|has|had)\s)\b(?:one|an?|some|two|half|either|\$?\d[\d,.]*k?)\s+(?:of\s+)?(?:(?:the|their|his|her)\s+)?(?:(?!and\b)\S+\s+){0,2}cards?\b/i.test(
-    question,
-  );
-
-const LOAN_KEPT =
-  /\b(?:kept?|keep\w*|except|excluding|not|leav\w+|left|still\s+(?:had|have|ow\w+))\b[^.?!]{0,30}\b(?:loans?|debts?|mortgage|hecs|balances?)\b|\b(?:loans?|debts?|balances?)\s+(?:\w+\s+)?(?:stay\w*|remain\w*|unchanged)\b|\b(?:also|another|other|second)\b[^.?!]{0,20}\b(?:loans?|debts?|mortgage)\b/i;
-const LOAN_PART =
-  /\b(?:half|part|some|most)\b.{0,12}\b(?:loans?|debts?|mortgage)\b|\bpart(?:ly|ially)\b|\b(?:one|two|either)\s+of\s+(?:\w+\s+){0,3}(?:loans|debts)\b/i;
-/** Only some of the debt ends, so clearing every loan would be wrong. */
-export const saysPartOfLoans = (question: string) => LOAN_KEPT.test(question) || LOAN_PART.test(question);
-
-/** The question covers every loan, so nothing has to be assumed about others. */
-export const saysEveryLoan = (question: string) =>
-  /\b(?:loans|debts|debt[\s-]free|no\s+debt|only\s+(?:existing\s+|other\s+)?(?:loan|debt))\b/i.test(question);
-
-export const mentionsLoan = (text: string) => LOAN.test(text);
-
-/** Rent here is income. Rent the client pays is a living expense. */
-export const saysRentPaid = (question: string) =>
-  /\bpa(?:y|ys|id|ying)\b(?!\s+off)(?:(?!\band\b|,\s)[^.?!]){0,30}\brent\b/i.test(question) &&
-  !/\btenants?\b/i.test(question);
-
-/** "Could they borrow $1m?" Returns the amount, or null when it asks something else. */
-export function borrowingGoal(question: string, mentions: readonly NumberMention[]): Decimal | null {
-  const amounts = mentions.filter(
-    (mention) =>
-      (mention.isAmount || mention.value.gte(10_000)) && !mention.percent && mention.period === null,
-  );
-  const asks =
-    /\b(?:can|could|would|will|which|do|does)\b.*\b(?:borrow(?:ing power)?|get|reach|afford|lend|offer|qualify)\b/i.test(
-      question,
-    );
-  return asks && amounts.length === 1 && amounts[0]!.meaning !== 'difference' ? amounts[0]!.value : null;
-}
-
-const NONE =
-  /\b(?:zero|no(?!\s+(?:chang|lender|bank))|none|nothing|without|clos(?:e|es|ed|ing)|cancel\w*|remov\w+|eliminat\w+|rid of|stop\w*|los(?:e|es|t|ing)|sell\w*|sold|gone)\b/i;
-export const saysNone = (text: string) => NONE.test(text);
-
-/** Parts of a client's details that a question can end without giving a number. */
-const ENDED = {
-  cardLimits:
-    /\b(?:no|zero|without|clos(?:e|es|ed|ing)|cancel\w*|rid of)\s+(?:\S+\s+){0,3}?cards?\b(?!\s+(?:chang|balance))/i,
-  rentMonthly:
-    /\b(?:no|zero|without|los(?:e|es|t|ing)|stop\w*|sell\w*|sold)\s+(?:\S+\s+){0,3}?(?:rent\w*|tenants?|investment propert\w+)\b(?!\s+chang)/i,
-  dependants: /\b(?:no|zero|without)\s+(?:\S+\s+){0,2}?(?:kids?|child(?:ren)?|dependants?|dependents?)\b/i,
-  livingMonthly:
-    /\b(?:no|without|stop\w*)\s+(?:\S+\s+){0,2}?(?:childcare|school)\b|\b(?:childcare|school)\b[^.?!]{0,20}\b(?:stop\w*|end\w*|finish\w*)\b/i,
-} as const;
-export const endedFields = (question: string) =>
-  (Object.keys(ENDED) as (keyof typeof ENDED)[]).filter((field) => ENDED[field].test(question));
-/** True when the question ends a loan in words, such as "pay off the car loan". */
-export const endsLoan = (question: string) =>
-  clausesOf(question).some((clause) => LOAN.test(clause) && PAID_OFF.test(clause));
-
-/**
- * Things that happen to a household and change its figures without saying how.
- * They are asked about, because leaving them out would answer another question.
- */
-const EVENTS = [
-  [
-    'who_applies',
-    /\b(?:divorc\w*|separate[ds]?|separating|separation|split(?:ting)? up|broke up|marr(?:y|ied|ies|iage)|widow\w*)\b/i,
-  ],
-  [
-    'income_event',
-    /\b(?:retir(?:e|es|ed|ing|ement)|redundan\w*|unemploy\w*|laid off|(?:maternity|paternity|parental)(?:\s+leave)?|los(?:e|es|t|ing)\s+(?:\w+\s+){0,2}jobs?|(?:stop\w*|quits?|quitting)\s+(?:work\w*|\w+\s+jobs?))\b/i,
-  ],
-  [
-    'one_off',
-    /\b(?:one[\s-]?off|once[\s-]off|one[\s-]time|bonus(?:es)?|tax refund|inherit\w*|lump sum|windfall|lotter\w+|lotto|deposit|savings)\b/i,
-  ],
-] as const;
-export type LifeEvent = (typeof EVENTS)[number][0];
-export const lifeEvents = (question: string): LifeEvent[] =>
-  EVENTS.filter(([, words]) => words.test(question)).map(([event]) => event);
-
-const IDEA_OF_CHANGE =
-  /\b(?:what if|if|suppose|say|chang\w*|increas\w*|decreas\w*|reduc\w*|drop\w*|rais\w*|ris(?:e|es)|lower\w*|cut\w*|add\w*)\b/i;
-/** A what-if about the client, which must never be answered with unchanged figures. */
-export const isHypothetical = (question: string) =>
-  /\bwhat if\b|\bwhat happens (?:if|when)\b|\b(?:suppose|imagine|assuming)\b|\bif (?:they|he|she|we|the clients?|my clients?|their|his|her|one|both|rent\w*|net|gross|income|cards?|credit|the (?:car|loan|cards?|credit|rent|term))\b(?! (?:want|need)\w*)/i.test(
-    question,
-  );
-export const soundsLikeChange = (question: string) => IDEA_OF_CHANGE.test(question);
-
 /** A second check for advice, in case the model misses it. */
 const ADVICE =
   /\b(?:should|ought)\b(?!\s+lender).{0,60}\b(?:buy|purchase|invest|take|choose|pick|go|apply|sign|refinance|sell|borrow)\b|\b(?:recommend|advise|your advice|good (?:idea|choice|investment|time)|worth (?:it|buying)|best (?:lender|loan|option) for)\b/i;
+const TERMS: readonly [RegExp, Topic][] = [
+  [/\bDTI\b|\bdebt[\s-]to[\s-]income\b/i, 'debt_to_income'],
+  [/\b(?:assessment|test) rate\b|\bbuffer\b/i, 'interest_rate'],
+  [/\bservicing\b|\bmonthly budget\b/i, 'monthly_budget'],
+];
+/** The term a question names, so that "what does DTI mean?" is never answered about something else. */
+export const termIn = (question: string): Topic | undefined =>
+  TERMS.find(([words]) => words.test(question))?.[1];
+
 export const asksForAdvice = (question: string) =>
   // "How much should they borrow at most?" asks for a figure. "…to buy this house" asks for advice.
   ADVICE.test(
@@ -364,10 +246,4 @@ export const asksForAdvice = (question: string) =>
       /^\s*how (?:much|many)(?:\s+more)?\s+should\b(?![^,.?!]*\b(?:buy|purchase|invest)\b)[^,.?!]*/i,
       '',
     ),
-  );
-
-/** "What does DTI mean?" */
-export const asksForMeaning = (question: string) =>
-  /\bwhat(?:['\u2019]?s|\s+(?:is|are|does|do))\b.*\b(?:mean|stand for)\b|^\s*what(?:['\u2019]?s|\s+(?:is|are))\s+(?:a\s+|an\s+|the\s+)?(?:dti|debt[\s-]to[\s-]income|servicing|(?:test|assessment)\s+rate|buffer)\b/i.test(
-    question,
   );

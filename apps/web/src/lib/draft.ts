@@ -1,4 +1,5 @@
 import type { FieldError, InputField, PayPeriod, PeriodField, ScenarioInputs } from '@api/contracts';
+import { formatMoney } from './format';
 
 /** What the form holds: exactly what was typed, so nothing is lost or guessed. */
 export type FieldName = InputField;
@@ -102,6 +103,15 @@ export const FIELD_LABELS = Object.fromEntries([
   ['applicantType', 'Applicants'],
   ...FIELD_GROUPS.flatMap((group) => group.fields.map((field) => [field.name, field.label])),
 ]) as Record<FieldName, string>;
+
+const FIELDS = new Map(FIELD_GROUPS.flatMap((group) => group.fields).map((field) => [field.name, field]));
+/** "$12,800 a month", "30 years" or "Couple", for one stored value. */
+export function showDetail(name: FieldName, value: string): string {
+  if (name === 'applicantType') return value === 'couple' ? 'Couple' : 'Single';
+  const { money, unit } = FIELDS.get(name)!;
+  if (!money) return name === 'dependants' ? value : `${value} ${unit}`;
+  return unit === 'in total' ? formatMoney(value) : `${formatMoney(value)} ${unit}`;
+}
 
 /** Commas or spaces in the usual places: "1,250,000", or "12,50,000" as in India. */
 const GROUPED = /^\d{1,3}(?:([, ])\d{3})(?:\1\d{3})*(?:\.\d*)?$|^\d{1,2}(?:,\d{2})+,\d{3}(?:\.\d*)?$/;

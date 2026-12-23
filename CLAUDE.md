@@ -1,13 +1,13 @@
 # LendingPro · Claude Code operating guide
 
-This repository begins as a planning handoff. Only start implementation when the owner requests it. The assessment is a 4–6 hour engineering exercise. Aim for one small, explainable, deployed product. The applicant must be able to extend every line live.
+The app is built and deployed. Aim for one small, explainable product. Every line should be easy to explain and extend.
 
 ## Start every session
 
-1. Read [PRD.md](PRD.md) and the newest entry in [docs/journal](docs/journal). Check current files, git status and the remaining time. Preserve existing work. No build commands exist at handoff. Discover real commands from manifests once present.
-2. Use the [workspace brief](docs/workspace.md) and [research](docs/research.md). The owner requires an original design. Use Quickli only for workflow inspiration. Follow the result-first design and review tasks in docs/workspace.md. Video access is optional for this handoff. The assignment controls all calculations. Keep research, assumptions and verified behaviour distinct.
+1. Read [PRD.md](PRD.md) and the newest entry in [docs/journal](docs/journal). Check current files, git status and the remaining time. Preserve existing work. Commands are in the [README](README.md) and `package.json`.
+2. Use the [screen design](docs/workspace.md) and [research](docs/research.md). The owner requires an original design. Use Quickli only for workflow inspiration. Follow the result-first design and the checks in docs/workspace.md. The assignment controls all calculations. Keep research, assumptions and verified behaviour distinct.
 3. Pick the next incomplete acceptance check. Read only the relevant guide below. State the outcome and how you'll prove it. Update a test before changing a rule or fixing a bug.
-4. Work in small vertical slices. Use TypeScript throughout, one package manager and a lockfile. Prefer framework primitives. Explain significant dependencies. Never run a generator over this root that might replace the handoff.
+4. Work in small vertical slices. Use TypeScript throughout, one package manager and a lockfile. Prefer framework primitives. Explain significant dependencies. Never run a generator over this root that might replace existing files.
 
 | Work | Guide | Checkpoint |
 |---|---|---|
@@ -28,4 +28,4 @@ This repository begins as a planning handoff. Only start implementation when the
 
 ## Mandatory closeout
 
-After each meaningful session, milestone, architectural decision, significant debugging discovery, failed attempt worth remembering, or before handing off/compacting, **run /session-journal**. If skills are unavailable, follow [.claude/skills/session-journal/SKILL.md](.claude/skills/session-journal/SKILL.md) manually. Do this even when blocked. Include a developer lesson and a separate instruction for the next AI. Check that the entry exists before claiming completion. A chat summary alone is insufficient. Report files changed, simplifications, evidence, outstanding risks and next action. Never claim the owner reviewed code they have not reviewed.
+After each meaningful session, milestone, architectural decision, significant debugging discovery, failed attempt worth remembering, or before handing off/compacting, **run /session-journal**. If skills are unavailable, follow [.claude/skills/session-journal/SKILL.md](.claude/skills/session-journal/SKILL.md) manually. Do this even when blocked. Write it as a work and learning log: what changed, what it taught, a question worth asking, something to try, and what is next. Add a separate instruction for the next AI. Check that the entry exists before claiming completion. A chat summary alone is insufficient. Report files changed, simplifications, evidence, outstanding risks and next action. Never claim the owner reviewed code they have not reviewed.

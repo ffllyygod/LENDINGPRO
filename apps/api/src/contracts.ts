@@ -89,6 +89,19 @@ export interface LenderRules {
   canEdit: boolean;
 }
 
+export type LenderAction = 'add' | 'edit' | 'remove' | 'undo';
+
+export interface LenderChange {
+  id: number;
+  at: string;
+  action: LenderAction;
+  /** The rule on each side. `before` is null for a new lender, and `after` for a removed one. */
+  before: LenderRule | null;
+  after: LenderRule | null;
+  /** False once this lender has changed again, so an undo can never drop a newer change. */
+  canUndo: boolean;
+}
+
 export type LimitType = 'servicing' | 'dti';
 
 /** Why a maximum is $0. More than one can apply. */
@@ -136,6 +149,8 @@ export interface CalculationResponse {
   highestMaximum: string;
   /** Every lender sharing the highest positive maximum. Empty when all are $0. */
   leaderKeys: string[];
+  /** Amounts that look like a mistake. The estimate still stands. Left out when there are none. */
+  warnings?: string[];
 }
 
 export interface SaveScenarioRequest {
@@ -168,14 +183,38 @@ export interface ScenarioSummary {
   highestMaximum: string;
 }
 
-export interface AskRequest {
-  question: string;
-  /** The calculation on screen, which every answer starts from. */
-  inputs: ScenarioInputs;
-  rulesVersion: string;
+/** Two saved scenarios as they were saved. Differences go from the first to the second. */
+export interface ScenarioComparison {
+  first: SavedScenario;
+  second: SavedScenario;
+  highestChange: string;
+  /** Matched by name. An amount is null when that scenario was saved without the lender. */
+  lenders: { name: string; first: string | null; second: string | null; change: string | null }[];
+  inputs: InputChange[];
+  /** False when the lender rules changed between the two saves. */
+  sameRules: boolean;
 }
 
-export type AnswerKind = 'explain' | 'what_if' | 'constraints' | 'clarify' | 'decline';
+/** The last question, so that "and for Lender B?" makes sense. */
+export interface PreviousQuestion {
+  question: string;
+  /** False when the assistant asked something back, so its numbers are still waiting to be used. */
+  answered: boolean;
+  /** The client details after that question. */
+  inputs: ScenarioInputs;
+  /** Answered questions that led to this one. They give meaning, never a new amount to apply. */
+  earlier?: string;
+}
+
+export interface AskRequest {
+  question: string;
+  /** The calculation on screen, which every answer is compared with. */
+  inputs: ScenarioInputs;
+  rulesVersion: string;
+  previous?: PreviousQuestion;
+}
+
+export type AnswerKind = 'explain' | 'what_if' | 'constraints' | 'target' | 'clarify' | 'decline';
 
 export interface InputChange {
   field: InputField;
@@ -201,6 +240,25 @@ export interface Experiment {
   lenders: LenderEvidence[];
 }
 
+/** One client detail that decides whether a lender offers the target loan. */
+export interface TargetNeed {
+  field: InputField;
+  current: string;
+  /** True when the current amount is already enough for this lender. */
+  isEnough: boolean;
+  /** The least income, or the most cost, that works. Null when this detail alone cannot get there. */
+  needed: string | null;
+  /** Signed. Null when nothing has to change, or nothing would help. */
+  change: string | null;
+}
+
+export interface LenderTarget {
+  lenderKey: string;
+  lenderName: string;
+  reachesNow: boolean;
+  needs: TargetNeed[];
+}
+
 export interface AskResponse {
   kind: AnswerKind;
   /** Paragraphs written by the API from its own figures, never by the model. */
@@ -214,6 +272,10 @@ export interface AskResponse {
   /** Signed change in the highest maximum across lenders. */
   highestChange: string | null;
   experiments: Experiment[];
+  /** What each lender would need, when the question works backwards from a loan amount. */
+  targets: LenderTarget[];
+  /** Sent back with the next question, in case that one continues from this. */
+  next: PreviousQuestion;
   /** Follow-up questions that will work as written. */
   suggestions: string[];
   trace: AnswerTrace;

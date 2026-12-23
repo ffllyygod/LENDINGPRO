@@ -29,16 +29,16 @@ The first release of the admin screen did not start. The likely cause is that th
 
 The owner chose a shorter password, so the minimum is now 8. Entry 009 says length is the real protection. With 8 characters that is weaker, so wrong guesses are now also limited to 30 a minute across all visitors. **Trade-off** — someone guessing can lock the real admin out for up to a minute at a time.
 
-## For you to learn
+## What this taught
 
 **The concurrency bug had a passing test.** That test made two admins edit the same lender. PostgreSQL then stops the second update while it runs, and Prisma reports that with its own code. With different lenders, both updates succeed and the clash appears only at commit, where Prisma passes on the raw PostgreSQL code 40001. A test for a race has to cover the different ways of losing it.
 
-**Quick question to rehearse** — "Why is there one version number for all rules, not one for each lender?" Answer: a comparison uses every lender, so any change makes a result out of date. The cost is that two admins editing different lenders also conflict.
+**Question** — Why one version number for all rules, not one for each lender? A comparison uses every lender, so any change makes a result out of date. The cost is that two admins editing different lenders also conflict.
 
-**Live exercise** — Allow edits to different lenders at the same time. Decide what the version should cover, then change the test `gives a clear conflict when two different lenders change at once`.
+**To try** — Allow edits to different lenders at the same time. Decide what the version should cover, then change the test `gives a clear conflict when two different lenders change at once`.
 
 **For the next AI** — Do not put database keys in the prompt. Bump `PROMPT_VERSION` and rerun both evaluations after any prompt change.
 
 **AI use** — A separate Claude agent did the review. Claude Code fixed the findings and wrote this entry. The owner asked for the fixes. The owner's review of the code is pending.
 
-**Next** — Release, then the final check and the video script.
+**Next** — Release, then the final check.

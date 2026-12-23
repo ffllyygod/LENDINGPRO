@@ -1,10 +1,13 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
+import { Decimal } from 'decimal.js';
 import { CalculationService } from '../calculations/calculation.service.ts';
 import { ApiException } from '../common/api-exception.ts';
+import { listChanges } from '../common/input-changes.ts';
 import type {
   CalculationResponse,
   SavedScenario,
   SaveScenarioRequest,
+  ScenarioComparison,
   ScenarioSummary,
   UpdateScenarioRequest,
 } from '../contracts.ts';
@@ -50,6 +53,27 @@ export class ScenarioService {
     return toSavedScenario(row, version);
   }
 
+  /** Compares the saved results. Nothing is recalculated, so both stay as they were saved. */
+  async compare(owner: string, firstId: string, secondId: string): Promise<ScenarioComparison> {
+    const [first, second] = await Promise.all([this.open(owner, firstId), this.open(owner, secondId)]);
+    const [from, to] = [first.calculation, second.calculation];
+    const names = new Set([...from.results, ...to.results].map((result) => result.lenderName));
+    const maximum = ({ results }: CalculationResponse, name: string) =>
+      results.find((result) => result.lenderName === name)?.maximum ?? null;
+    return {
+      first,
+      second,
+      highestChange: difference(from.highestMaximum, to.highestMaximum),
+      lenders: [...names].map((name) => {
+        const [before, after] = [maximum(from, name), maximum(to, name)];
+        const change = before !== null && after !== null ? difference(before, after) : null;
+        return { name, first: before, second: after, change };
+      }),
+      inputs: listChanges(from.inputs, to.inputs),
+      sameRules: from.rulesVersion === to.rulesVersion,
+    };
+  }
+
   async create(owner: string, request: SaveScenarioRequest): Promise<SavedScenario> {
     const { version, content } = await this.snapshot(request);
     const row = await this.prisma.scenario.create({ data: { ownerDigest: owner, ...content } });
@@ -90,6 +114,8 @@ export class ScenarioService {
     };
   }
 }
+
+const difference = (from: string, to: string) => new Decimal(to).minus(from).toFixed(2);
 
 function toSavedScenario(row: Scenario, currentRulesVersion: string): SavedScenario {
   if (row.schemaVersion !== SCHEMA_VERSION) {

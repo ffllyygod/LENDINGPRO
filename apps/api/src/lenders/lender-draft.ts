@@ -1,6 +1,6 @@
 import { Decimal } from 'decimal.js';
 import { z } from 'zod';
-import { type NumberMention, hideLenderNames, numberMentions, saysNone } from '../assistant/question.ts';
+import { type NumberMention, clauseAround, hideLenderNames, numberMentions } from '../assistant/question.ts';
 import type { LenderDraft, LenderNumber, LenderRule } from '../contracts.ts';
 
 /** Increase when the prompt or the tool changes. It is logged with every call. */
@@ -106,6 +106,7 @@ type Draft = Omit<LenderDraft, 'rules' | 'trace'>;
 /** "by 0.25%" or "0.25% lower" is a difference. The form needs the new value. */
 const RELATIVE =
   /\bby\s+(?:an?\s+)?(?:extra\s+)?\$?\d|(?<!\b(?:no|not|never)\s)\b(?:higher|lower|cheaper|more|less|fewer)\b/i;
+const NONE = /\b(?:zero|no|none|nothing|without)\b/i;
 const DIFFERENCE = 'enter the new value, not the difference.';
 const NOT_CLEAR = 'no clear value found, so please check it.';
 const plain = (text: string) => text.toLowerCase().replaceAll('’', "'").replace(/\s+/g, ' ').trim();
@@ -135,7 +136,8 @@ export function draftLender(
 
   // The 24 in "Bank 24" is part of a name.
   const names = [...rules.map((rule) => rule.name), ...(newName ? [newName] : [])];
-  const mentions = numberMentions(hideLenderNames(description, names));
+  const text = hideLenderNames(description, names);
+  const mentions = numberMentions(text);
   const used = new Set<NumberMention>();
   for (const field of NUMBER_NAMES) {
     const proposed = proposal.rules.filter((rule) => rule.field === field);
@@ -154,14 +156,17 @@ export function draftLender(
     }
     const matches = mentions.filter((mention) => mention.value.eq(Math.abs(value)));
     const quoted = said.includes(plain(first.quote)) && plain(first.quote) !== '';
-    const isNone = value === 0 && saysNone(first.quote);
+    const isNone = value === 0 && NONE.test(first.quote);
     const inUnit = matches.filter((mention) => fits(mention, unit));
     if (!quoted || (inUnit.length === 0 && !isNone)) {
       notes.push(`${label}: ${NOT_CLEAR}`);
       continue;
     }
     matches.forEach((mention) => used.add(mention));
-    if (value < 0 || (inUnit.length > 0 && inUnit.every(({ clause }) => existing && RELATIVE.test(clause)))) {
+    if (
+      value < 0 ||
+      (inUnit.length > 0 && inUnit.every(({ start }) => existing && RELATIVE.test(clauseAround(text, start))))
+    ) {
       notes.push(`${label}: ${DIFFERENCE}`);
       continue;
     }

@@ -23,12 +23,10 @@
 
 **Not checked** — Safari, Firefox, a real phone, a screen reader, and questions that are not in English.
 
-## For you to learn
+## What this taught
 
 A check can be correct and still ask the wrong thing. The old check asked "is this number in the question?" The better one asks "is this number in the question, for this detail, in this unit?" The evaluation had the same weakness: it passed an answer about the wrong lender, because it never read the text on screen.
 
-**Quick question to rehearse** — "All your tests passed. Why were there still bugs?" The tests held the cases I had thought of. A tester who did not know the code tried things I had not, such as cents, minus signs and two changes at once. Each find is now a test.
-
-**Left for the owner** — Read the private bug guide and pick two bugs to tell as stories.
+**Question** — All the tests passed, so why were there still bugs? They held only the cases their author had thought of. A tester who did not know the code tried others, such as cents, minus signs and two changes at once. Each find is now a test.
 
 **For the next AI** — Reproduce a finding before fixing it. When you relax a tool schema, check the meaning on the server, because the model will use the freedom.

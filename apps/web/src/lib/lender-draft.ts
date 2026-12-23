@@ -1,4 +1,5 @@
 import type {
+  LenderChange,
   LenderDraft as DescribedLender,
   LenderNumber,
   LenderRule,
@@ -138,4 +139,22 @@ export function afterConflict(
     editing: { original: theirs, draft: toLenderDraft(theirs) },
     message: `Someone else changed ${original.name}, so your change was not saved. The form now shows their version.`,
   };
+}
+
+/** "Lender B changed", or "Undo: Lender B changed back". */
+export function changeTitle({ action, before, after }: LenderChange): string {
+  const { name } = (after ?? before)!;
+  if (action === 'undo') {
+    if (!before) return `Undo: ${name} put back`;
+    return after ? `Undo: ${name} changed back` : `Undo: ${name} taken out again`;
+  }
+  return `${name} ${before ? (after ? 'changed' : 'removed') : 'added'}`;
+}
+
+/** The rules that differ. Empty when a lender was added or removed. */
+export function changedRules({ before, after }: LenderChange): { label: string; from: string; to: string }[] {
+  if (!before || !after) return [];
+  return [{ label: 'Name', show: (rule: LenderRule) => rule.name }, ...LENDER_FIELDS]
+    .map(({ label, show }) => ({ label, from: show(before), to: show(after) }))
+    .filter(({ from, to }) => from !== to);
 }

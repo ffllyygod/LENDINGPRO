@@ -2,8 +2,16 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Logger } from '@nestjs/common';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiException } from '../src/common/api-exception.ts';
+import { LenderRepository } from '../src/lenders/lender.repository.ts';
 import { WRONG_PASSWORDS_OVERALL, WRONG_PASSWORDS_PER_MINUTE } from '../src/lenders/admin.guard.ts';
-import type { ApiError, CalculationResponse, LenderDraft, LenderRules } from '../src/contracts.ts';
+import type {
+  ApiError,
+  CalculationResponse,
+  LenderChange,
+  LenderDraft,
+  LenderRules,
+} from '../src/contracts.ts';
 import type { PrismaService } from '../src/prisma/prisma.service.ts';
 import { createApp, seed } from './app.ts';
 import { CASE_2 } from './fixtures.ts';
@@ -27,6 +35,7 @@ let prisma: PrismaService;
 beforeAll(async () => void ({ app, prisma } = await createApp()));
 const restoreLenders = async () => {
   await prisma.lender.deleteMany();
+  await prisma.lenderChange.deleteMany();
   seed();
 };
 beforeEach(restoreLenders);
@@ -129,6 +138,19 @@ describe('changing lender rules', () => {
       expect(both.filter((response) => response.status === 200)).toHaveLength(1);
     }
     expect([...outcomes].sort()).toEqual(['200 saved', '409 rules_changed']);
+  });
+
+  it('reports a clash as a conflict even when reading the rules is what failed', async () => {
+    const { rulesVersion } = await current();
+    const lenders = app.get(LenderRepository);
+    const load = lenders.loadRuleSet.bind(lenders);
+    const clash = new Error('commit failed', { cause: { originalCode: '40001' } });
+    vi.spyOn(lenders, 'loadRuleSet')
+      .mockImplementationOnce(load)
+      .mockRejectedValueOnce(ApiException.databaseUnavailable(clash));
+    const response = await send('put', '/A', { ...NEW_LENDER, rulesVersion }).expect(409);
+    expect(codeOf(response)).toBe('rules_changed');
+    expect(await current()).toMatchObject({ rulesVersion });
   });
 
   it('refuses two lenders with one name, and removing the last lender', async () => {
@@ -327,5 +349,91 @@ describe('POST /api/lenders/draft', () => {
     const { rulesVersion } = await current();
     await send('post', '', { ...NEW_LENDER, rulesVersion }, { server }).expect(201);
     await server.close();
+  });
+});
+
+describe('history and undo', () => {
+  const history = async () =>
+    (await request(app.getHttpServer()).get('/api/lenders/history').expect(200)).body as LenderChange[];
+  const undo = async (id: number, options?: Options) =>
+    send('post', `/history/${id}/undo`, { rulesVersion: (await current()).rulesVersion }, options);
+  const edit = async (key: string, changes: object) =>
+    send('put', `/${key}`, {
+      ...NEW_LENDER,
+      ...changes,
+      rulesVersion: (await current()).rulesVersion,
+    }).expect(200);
+
+  it('undoes an edit exactly, and the undo is in the history too', async () => {
+    const before = await current();
+    await edit('B', { name: 'Lender B' });
+    const [change] = await history();
+    expect(change).toMatchObject({ action: 'edit', canUndo: true, before: before.rules[1] });
+    const response = await undo(change!.id);
+    expect(response.status).toBe(200);
+    // The same fingerprint means every rule is back, so saved scenarios count as current again.
+    expect((response.body as LenderRules).rulesVersion).toBe(before.rulesVersion);
+    expect((await history()).slice(0, 2).map(({ action, canUndo }) => [action, canUndo])).toEqual([
+      ['undo', true],
+      ['edit', false],
+    ]);
+  });
+
+  it('puts a removed lender back in its old place, and takes out an added one', async () => {
+    const before = await current();
+    await send('delete', '/B', { rulesVersion: before.rulesVersion }).expect(200);
+    expect((await undo((await history())[0]!.id)).status).toBe(200);
+    expect(await current()).toEqual(before);
+    await send('post', '', { ...NEW_LENDER, rulesVersion: before.rulesVersion }).expect(201);
+    expect((await undo((await history())[0]!.id)).status).toBe(200);
+    expect(await current()).toEqual(before);
+  });
+
+  it('can still bring back a removed lender after another one was added', async () => {
+    const before = await current();
+    await send('delete', '/C', { rulesVersion: before.rulesVersion }).expect(200);
+    const removal = (await history())[0]!.id;
+    await send('post', '', { ...NEW_LENDER, rulesVersion: (await current()).rulesVersion }).expect(201);
+    expect((await current()).rules.map(({ key }) => key)).toEqual(['A', 'B', 'D']);
+    expect((await undo(removal)).status).toBe(200);
+    expect((await current()).rules.map(({ key }) => key)).toEqual(['A', 'B', 'C', 'D']);
+  });
+
+  it('never undoes past a newer change to the same lender', async () => {
+    await edit('B', { name: 'Lender B', interestRate: '5' });
+    await edit('B', { name: 'Lender B', interestRate: '4' });
+    await edit('C', { name: 'Lender C' });
+    const [, , older] = await history();
+    expect(older!.canUndo).toBe(false);
+    const response = await undo(older!.id);
+    expect([response.status, codeOf(response)]).toEqual([409, 'cannot_undo']);
+    expect((await current()).rules[1]!.interestRateBp).toBe(400);
+  });
+
+  it('refuses an undo that would give two lenders one name', async () => {
+    await edit('B', { name: 'Old B' });
+    await edit('C', { name: 'Lender B' });
+    const [, renamed] = await history();
+    const response = await undo(renamed!.id);
+    expect([response.status, codeOf(response)]).toEqual([409, 'cannot_undo']);
+  });
+
+  it('records nothing for a save that changes nothing or fails', async () => {
+    await edit('B', { name: 'Lender B' });
+    const latest = (await history())[0]!.id;
+    await edit('B', { name: 'Lender B' });
+    const { rulesVersion } = await current();
+    await send('post', '', { ...NEW_LENDER, name: 'Lender B', rulesVersion }).expect(400);
+    expect((await history())[0]!.id).toBe(latest);
+  });
+
+  it('needs the password and the rules on screen', async () => {
+    await edit('B', { name: 'Lender B' });
+    const { id } = (await history())[0]!;
+    expect((await undo(id, { password: null })).status).toBe(401);
+    const outdated = await send('post', `/history/${id}/undo`, { rulesVersion: '0'.repeat(16) });
+    expect(codeOf(outdated)).toBe('rules_changed');
+    expect((await undo(999_999)).status).toBe(404);
+    expect((await undo(id, { origin: 'https://elsewhere.example' })).status).toBe(403);
   });
 });

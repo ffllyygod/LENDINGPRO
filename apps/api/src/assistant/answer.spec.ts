@@ -3,9 +3,11 @@ import { describe, expect, it } from 'vitest';
 import { ALL_RULES, CASE_1, CASE_2, CASE_3 } from '../../test/fixtures.ts';
 import { compareLenders } from '../calculations/calculate.ts';
 import type { CalculationResponse, ScenarioInputs } from '../contracts.ts';
-import { clarify, constraints, explain, whatIf } from './answer.ts';
+import { answerTarget, constraints, continued, explain, whatIf } from './answer.ts';
+import { workBackwards } from '../calculations/work-backwards.ts';
+import { clarify } from './replies.ts';
 import { numberMentions } from './question.ts';
-import { listChanges } from './resolve-changes.ts';
+import { listChanges } from '../common/input-changes.ts';
 import type { Topic } from './tools.ts';
 
 const calculate = (inputs: ScenarioInputs): CalculationResponse => ({
@@ -15,10 +17,23 @@ const calculate = (inputs: ScenarioInputs): CalculationResponse => ({
 });
 const test = (base: ScenarioInputs, patch: Partial<ScenarioInputs>) => {
   const next = { ...base, ...patch };
-  return whatIf(calculate(base), calculate(next), listChanges(base, next), []);
+  return whatIf({
+    before: calculate(base),
+    after: calculate(next),
+    changes: listChanges(base, next),
+    notes: [],
+  });
 };
 const changes = (answer: { lenders: { lenderKey: string; change: string }[] }) =>
   Object.fromEntries(answer.lenders.map(({ lenderKey, change }) => [lenderKey, Number(change)]));
+
+it('points out a number that was not used, even when nothing changes', () => {
+  const now = calculate(CASE_2);
+  const notes = [{ type: 'number_unused' as const, amount: '900' }];
+  const answer = continued(explain(now, ['B']), { before: now, after: now, changes: [], notes });
+  expect(answer.notes).toContain('$900 in your question wasn’t used as a change.');
+  expect(answer).toMatchObject({ kind: 'explain', variant: null });
+});
 
 describe('explain', () => {
   it('corrects a wrong premise about who leads', () => {
@@ -134,6 +149,48 @@ describe('whatIf', () => {
     expect(test(CASE_2, { netMonthly: '0' }).answer[1]).toBe(
       'No lender could offer a loan any more. The highest amount was $935,000.',
     );
+  });
+});
+
+describe('answerTarget', () => {
+  const need = (amount: number, field: 'income' | 'livingMonthly', rules = ALL_RULES) => {
+    const target = new Decimal(amount);
+    return answerTarget(
+      rules.map((rule) => workBackwards(CASE_2, rule, target, field)),
+      target,
+    );
+  };
+
+  it('writes one sentence for one lender', () => {
+    expect(need(1_000_000, 'income', [ALL_RULES[0]!]).answer).toEqual([
+      'For $1,000,000 from Lender A, net income of $12,800 a month is already enough, and gross income must be at least $170,834 a year, $10,834 more than now.',
+    ]);
+  });
+
+  it('introduces the list for several lenders', () => {
+    expect(need(1_000_000, 'income').answer).toEqual([
+      'No lender offers $1,000,000 now. Here is what each one would need.',
+    ]);
+    expect(need(930_000, 'income').answer[0]).toMatch(
+      /^Lender A and Lender C already offer \$930,000 or more/,
+    );
+    expect(need(900_000, 'income').answer).toEqual([
+      'Lender A, Lender B and Lender C already offer $900,000 or more.',
+    ]);
+  });
+
+  it('says when one detail is not enough', () => {
+    expect(need(1_000_000, 'livingMonthly', [ALL_RULES[0]!]).answer).toEqual([
+      'Lender A can’t reach $1,000,000 by changing declared living expenses alone.',
+    ]);
+  });
+});
+
+describe('several lenders with the same limit', () => {
+  it('share one sentence', () => {
+    const text = explain(calculate(CASE_2), undefined).answer.join(' ');
+    expect(text).toContain('Lender A and Lender C are limited by debt-to-income (DTI): 6 times');
+    expect(text.match(/limited by debt-to-income/g)).toHaveLength(1);
   });
 });
 

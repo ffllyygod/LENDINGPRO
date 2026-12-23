@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { type Page, expect, test } from '@playwright/test';
-import type { AskResponse, CalculationResponse } from '../apps/api/src/contracts.ts';
+import type { AskRequest, AskResponse, CalculationResponse } from '../apps/api/src/contracts.ts';
 
 // The AI is replaced here, so these check our page and not a model. The figures
 // still come from the real API. `npm run eval` tests real models.
@@ -21,7 +21,7 @@ async function ask(page: Page, question: string) {
 /** Answers as if the question had set card limits to $5,000. */
 async function answerWithSmallerCards(page: Page, waitFor: Promise<void> = Promise.resolve()) {
   await page.route(QUESTIONS, async (route) => {
-    const { inputs } = route.request().postDataJSON() as { inputs: Record<string, unknown> };
+    const { question, inputs } = route.request().postDataJSON() as AskRequest;
     const calculate = async (data: object) =>
       (await (await page.request.post('/api/calculations', { data })).json()) as CalculationResponse;
     const before = await calculate(inputs);
@@ -38,6 +38,8 @@ async function answerWithSmallerCards(page: Page, waitFor: Promise<void> = Promi
       variant,
       highestChange: '38000',
       experiments: [],
+      targets: [],
+      next: { question, answered: true, inputs: variant.inputs },
       suggestions: [],
       trace: {
         tool: 'calculate_borrowing_power',
@@ -71,6 +73,77 @@ test('answers with figures, and applies a change only when asked to', async ({ p
   await expect(page.getByText('Not saved', { exact: true })).toBeVisible();
   await expect(panel(page).getByText('The results on screen changed here.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Use these details' })).toHaveCount(0);
+});
+
+test('sends the last question along, so that a follow-up continues from it', async ({ page }) => {
+  await answerWithSmallerCards(page);
+  await loadCouple(page);
+  const sent = async (question: string) => {
+    const request = page.waitForRequest(QUESTIONS);
+    await ask(page, question);
+    const { previous } = (await request).postDataJSON() as AskRequest;
+    await expect(panel(page).getByText('Running the calculator')).toHaveCount(0);
+    return previous;
+  };
+  expect(await sent('What if card limits dropped to $5,000?')).toBeUndefined();
+  expect(await sent('And for Lender B?')).toMatchObject({
+    question: 'What if card limits dropped to $5,000?',
+    answered: true,
+    inputs: { cardLimits: '5000' },
+  });
+  // A new client starts a new conversation.
+  page.on('dialog', (dialog) => void dialog.accept());
+  await page.getByRole('button', { name: 'New' }).click();
+  await page.getByRole('button', { name: 'Single parent on a tight budget' }).click();
+  await expect(page.getByRole('heading', { name: /\$6,000/ })).toBeVisible();
+  expect(await sent('Why?')).toBeUndefined();
+});
+
+test('shows what each lender would need for a target loan', async ({ page }) => {
+  await page.route(QUESTIONS, (route) => {
+    const { question, inputs } = route.request().postDataJSON() as AskRequest;
+    const need = (field: 'netMonthly' | 'grossAnnual', current: string, needed: string, change: string) => ({
+      field,
+      current,
+      needed,
+      change: change === '0' ? null : change,
+      isEnough: change === '0',
+    });
+    const answer: AskResponse = {
+      kind: 'target',
+      answer: ['No lender offers $1,000,000 now. Here is what each one would need.'],
+      notes: [],
+      changes: [],
+      lenders: [],
+      variant: null,
+      highestChange: null,
+      experiments: [],
+      targets: [
+        {
+          lenderKey: 'B',
+          lenderName: 'Lender B',
+          reachesNow: false,
+          needs: [need('netMonthly', '12800', '13388', '588'), need('grossAnnual', '160000', '146429', '0')],
+        },
+      ],
+      next: { question, answered: true, inputs },
+      suggestions: [],
+      trace: {
+        tool: 'calculate_borrowing_power',
+        provider: 'Test',
+        model: 'scripted',
+        promptVersion: 'test',
+        attempts: 1,
+        durationMs: 900,
+      },
+    };
+    return route.fulfill({ json: answer });
+  });
+  await loadCouple(page);
+  await page.getByRole('button', { name: 'What must they earn to borrow $1,000,000?' }).click();
+  const needs = page.getByRole('list', { name: 'What each lender would need' });
+  await expect(needs).toContainText('Net incomeAt least $13,388 a month+$588');
+  await expect(needs).toContainText('Gross income$160,000 a yearAlready enough');
 });
 
 test('keeps an answer usable after saving, because the results are the same', async ({ page }) => {

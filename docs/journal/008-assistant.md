@@ -52,13 +52,13 @@ The held-out questions were written before the prompt was tuned. After the first
 
 **Simplified** — No chat memory: each question stands alone, so "and for Lender B?" will not work. No streaming, because answers take about a second. No agent framework, because there is one model turn.
 
-## For you to learn
+## What this taught
 
 A tool call is only a suggestion in JSON. The model does not run anything. Our server decides whether to run it, with which values, and what to say about the result. This is the main point of the whole feature.
 
-**Live exercise** — Add a new input the assistant may change. Start at `NUMERIC_FIELDS` in `tools.ts` and follow the type errors. Then delete the field's entry in `FIELD_WORDS` and see what the compiler says.
+**To try** — Add a new input the assistant may change. Start at `NUMERIC_FIELDS` in `tools.ts` and follow the type errors. Then delete the field's entry in `FIELD_WORDS` and see what the compiler says.
 
-**Quick question to rehearse** — "What if the model returns the right tool with the wrong number?" Answer: `checkAgainstQuestion` finds no such number in the question, and the user gets a question back instead of a figure.
+**Question** — What if the model returns the right tool with the wrong number? `checkAgainstQuestion` finds no such number in the question, and the user gets a question back instead of a figure.
 
 **For the next AI** — Do not add a phrase rule without a failing test. Do not weaken the "every number is accounted for" check to make an evaluation pass. Run one live test with a wrong key after changing the router.
 

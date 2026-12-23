@@ -8,7 +8,9 @@
 
 **Proof** — 78 unit tests and 9 integration tests pass. All nine reference rows match, both directly and through HTTP with seeded rules. Five deliberate faults in the calculator were each caught. The container ran case 2, returned 503 while its database was stopped, then recovered. Not tested: hosting, web UI, AI.
 
-**Developer learning** — A database CHECK and the Zod schema both guard lender rules. Zod gives a clear error in our code. CHECK protects the table from any other tool. Exercise: insert lender D with SQL, predict case 2 for it, then call `POST /api/calculations`.
+**What this taught** — A database CHECK and the Zod schema both guard lender rules. Zod gives a clear error in our code. CHECK protects the table from any other tool.
+
+**To try** — Insert lender D with SQL, predict case 2 for it, then call `POST /api/calculations`.
 
 **AI learning** — `prisma migrate reset` refuses to run under an AI agent without the owner's explicit consent. Do not work around it. Tests use `migrate deploy` on a database whose name must end in `_test`, then clean their own rows. Ports 5432–5434 belong to other projects.
 

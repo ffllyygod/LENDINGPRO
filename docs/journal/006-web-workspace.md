@@ -10,7 +10,9 @@
 
 **Proof** — 44 API integration tests, 16 web unit tests and 13 browser tests pass on production builds. Checked by eye at 360, 768, 1024 and 1280px, at 200% zoom and with a temporary fourth lender. The automated accessibility scan is clean in the states it covers. Not tested: a real screen reader, Safari, Firefox and real phones.
 
-**Developer learning** — Two tabs can hold the same scenario. Each save sends the `revision` it started from, and one SQL statement checks and increases it, so only one tab can win. Exercise: remove `revision` from the `where` in `ScenarioService.update` and predict which test fails.
+**What this taught** — Two tabs can hold the same scenario. Each save sends the `revision` it started from, and one SQL statement checks and increases it, so only one tab can win.
+
+**To try** — Remove `revision` from the `where` in `ScenarioService.update` and predict which test fails.
 
 **AI learning** — A browser test failed once and then passed. Repeating it 12 times gave 5 failures and exposed a race in the test: a button behind the dialog had the same name. Repeat a flaky test before trusting a pass. Hosted database settings had also been pasted into `apps/api/.env`, where they overrode the local database. They now live in the ignored `apps/api/.env.neon`.
 

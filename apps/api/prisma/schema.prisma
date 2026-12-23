@@ -26,6 +26,28 @@ model Lender {
   @@map("lender")
 }
 
+enum LenderAction {
+  add
+  edit
+  remove
+  undo
+}
+
+/// One change to a lender's rules. Rows are only ever added: an undo is a new row.
+model LenderChange {
+  id        Int          @id @default(autoincrement())
+  at        DateTime     @default(now())
+  action    LenderAction
+  lenderKey String       @db.VarChar(20)
+  /// Kept so that a removed lender returns to its old place.
+  sortOrder Int
+  /// The whole rule on each side. Empty before an add and after a removal.
+  before    Json?
+  after     Json?
+
+  @@map("lender_change")
+}
+
 /// A saved household with the results shown at the time.
 /// Rules and results are snapshots, so reopening shows exactly what was saved.
 model Scenario {

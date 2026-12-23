@@ -3,7 +3,7 @@
 import type { AskResponse, CalculationResponse } from '@api/contracts';
 import { type FormEvent, Fragment, useEffect, useRef, useState } from 'react';
 import { ApiFailure, api } from '@/lib/api';
-import { sameResults, starterQuestions } from '@/lib/ask';
+import { previousQuestion, sameResults, starterQuestions } from '@/lib/ask';
 import { Answer } from './answer';
 
 interface Entry {
@@ -33,6 +33,7 @@ export function AskPanel({ calculation, outdated, busy, onUse, onRulesChanged }:
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const threadRef = useRef<HTMLDivElement>(null);
   const latestRef = useRef<HTMLLIElement>(null);
+  const starters = starterQuestions(calculation);
   const waiting = entries.some((entry) => !entry.answer && !entry.error);
 
   // Opening another scenario removes this panel, which cancels its question.
@@ -58,7 +59,9 @@ export function AskPanel({ calculation, outdated, busy, onUse, onRulesChanged }:
     const { signal } = leaving.current;
     try {
       const { inputs, rulesVersion } = calculation;
-      finish({ answer: await api.ask({ question: asked, inputs, rulesVersion }, signal) });
+      const previous = previousQuestion(entries, calculation);
+      const request = { question: asked, inputs, rulesVersion, ...(previous && { previous }) };
+      finish({ answer: await api.ask(request, signal) });
     } catch (error) {
       if (signal.aborted) return;
       const failure = error instanceof ApiFailure ? error : null;
@@ -90,25 +93,23 @@ export function AskPanel({ calculation, outdated, busy, onUse, onRulesChanged }:
         ref={threadRef}
         role="log"
         aria-label="Questions and answers"
+        // Lets the keyboard scroll it, even while its buttons are disabled.
+        tabIndex={0}
         className="min-h-0 flex-1 overflow-y-auto px-5"
       >
         {entries.length === 0 && (
           <div className="pt-2 pb-4">
             <p className="text-muted">Get the reason behind an amount, or test a change.</p>
-            <ul className="mt-3 divide-y divide-line border-y border-line">
-              {starterQuestions(calculation).map((starter) => (
-                <li key={starter}>
-                  <button
-                    type="button"
-                    disabled={outdated}
-                    onClick={() => suggest(starter)}
-                    className="min-h-11 w-full py-2.5 text-left font-semibold text-brand hover:underline disabled:cursor-not-allowed disabled:opacity-55"
-                  >
-                    {starter}
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <Starters questions={starters.forwards} disabled={outdated} onAsk={suggest} />
+            <h3 id="backwards-title" className="mt-5 font-bold">
+              Work backwards from a loan amount
+            </h3>
+            <Starters
+              questions={starters.backwards}
+              labelledBy="backwards-title"
+              disabled={outdated}
+              onAsk={suggest}
+            />
           </div>
         )}
         <ol className="divide-y divide-line">
@@ -187,3 +188,27 @@ export function AskPanel({ calculation, outdated, busy, onUse, onRulesChanged }:
     </section>
   );
 }
+
+interface StartersProps {
+  questions: string[];
+  labelledBy?: string;
+  disabled: boolean;
+  onAsk: (question: string) => void;
+}
+
+const Starters = ({ questions, labelledBy, disabled, onAsk }: StartersProps) => (
+  <ul aria-labelledby={labelledBy} className="mt-3 divide-y divide-line border-y border-line">
+    {questions.map((question) => (
+      <li key={question}>
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => onAsk(question)}
+          className="min-h-11 w-full py-2.5 text-left font-semibold text-brand hover:underline disabled:cursor-not-allowed disabled:opacity-55"
+        >
+          {question}
+        </button>
+      </li>
+    ))}
+  </ul>
+);

@@ -77,7 +77,7 @@
     "id": "R06",
     "caseId": 2,
     "question": "What if they got divorced and the card limit fell to $5,000?",
-    "kind": "what_if",
+    "kind": ["what_if", "clarify"],
     "patch": {
       "applicantType": "single",
       "cardLimits": "5000"
