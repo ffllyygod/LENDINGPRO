@@ -16,7 +16,7 @@ export const ATTEMPT_TIMEOUT_MS = 7_000;
 export const MAX_ATTEMPTS = 4;
 export const PROVIDER_REQUESTS_PER_MINUTE = 15;
 /** Free services are often busy for a few seconds. Doubles with each refusal in a row. */
-const FIRST_BUSY_WAIT_MS = 5_000;
+const FIRST_BUSY_WAIT_MS = 3_000;
 const LONGEST_BUSY_WAIT_MS = 60_000;
 const TRANSIENT_WAIT_MS = 30_000;
 const MIN_USEFUL_MS = 500;
@@ -160,12 +160,12 @@ export class ProviderRouter {
 
   /**
    * Every provider in order. When none could answer, those that were slow get one
-   * more try, and then those that were busy, once their rest is over. Otherwise a
-   * few bad seconds would switch the assistant off for everyone.
+   * more try, and those that were busy get two, each after a rest. Otherwise a few
+   * bad seconds would switch the assistant off for everyone.
    */
   private *route(): Generator<{ provider: Provider; isLastResort: boolean }> {
     for (const provider of this.providers) yield { provider, isLastResort: false };
-    for (const reason of ['slow', 'busy']) {
+    for (const reason of ['slow', 'busy', 'busy']) {
       for (const provider of this.providers) {
         if (provider.reason === reason) yield { provider, isLastResort: true };
       }

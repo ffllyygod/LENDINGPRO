@@ -25,7 +25,7 @@ Keys exist only in the API's environment. They never reach the browser, logs or 
 | What happened | What the router does |
 |---|---|
 | Key rejected: 401, or 403 from NVIDIA | Stops using that key until a restart and tries the spare, then the next provider |
-| Provider busy: 429 | Rests both keys for the time given, or 5 seconds, doubling to a minute if it is refused again. Tries the other provider. If nobody else can answer, waits for the rest to end and asks the same key once more, inside the same 15 seconds |
+| Provider busy: 429 | Rests both keys for the time given, or 3 seconds, doubling up to a minute while it keeps refusing. Tries the other provider. If nobody else can answer, waits for the rest to end and asks the same key again, at most twice and inside the same 15 seconds |
 | Free allowance used up | Rests the provider until its reset time, or until midnight UTC if it gives none |
 | Timeout, network failure or 5xx | Rests the provider for 30 seconds and tries the other. If nobody else can answer, tries the slow one once more |
 | Reply without a valid tool call | Asks once more, then tries the next provider |

@@ -836,3 +836,44 @@ describe('a target loan', () => {
     expect(result).toMatchObject({ ok: true, hasChanges: true, inputs: { cardLimits: '0' } });
   });
 });
+
+describe('one amount for net and gross income', () => {
+  const both = (operation: Change['operation'], value: number, quote = '') => [
+    change('netMonthly', operation, value, quote),
+    change('grossAnnual', operation, value, quote),
+  ];
+  it.each([
+    'What if net and gross income both rose 10%?',
+    'What if both net and gross income rose by 10%?',
+    'What if net income and gross income went up 10%?',
+  ])('changes both for "%s"', (question) => {
+    const changes = both('increase_by_percent', 10);
+    expect(patchOf(test(question, { changes }))).toEqual({ netMonthly: '14080', grossAnnual: '176000' });
+  });
+
+  it('asks for the period of an amount in dollars, because one is monthly and the other yearly', () => {
+    const changes = both('increase_by', 1000);
+    expect(patchOf(test('What if net and gross income both rose by $1,000?', { changes }))).toBe(
+      'period_unclear',
+    );
+    const monthly = 'What if net and gross income both rose by $1,000 a month?';
+    expect(patchOf(test(monthly, { changes }))).toEqual({ netMonthly: '13800', grossAnnual: '172000' });
+  });
+
+  it('accepts "both" as the answer to "net or gross?"', () => {
+    const previous = { question: 'What if their pay rises by 10%?', answered: false };
+    const answerBoth = (changes: Change[]) =>
+      resolveChanges({ question_type: 'test_change', changes } as CalculateArguments, {
+        question: 'Both',
+        previous,
+        start: CASE_2,
+      });
+    const changes = both('increase_by_percent', 10, 'pay rises by 10%');
+    expect(answerBoth(changes)).toMatchObject({
+      ok: true,
+      inputs: { netMonthly: '14080', grossAnnual: '176000' },
+    });
+    // The model may still propose only one of them, which would leave the other out quietly.
+    expect(answerBoth(changes.slice(0, 1))).toMatchObject({ ok: false, reason: 'income_type_unclear' });
+  });
+});

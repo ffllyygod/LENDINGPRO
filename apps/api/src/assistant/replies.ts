@@ -25,6 +25,7 @@ export function clarify(
         ? [
             `What if net income ${way} by ${by.value.toFixed()}%?`,
             `What if gross income ${way} by ${by.value.toFixed()}%?`,
+            `What if net and gross income both ${way.slice(0, -1)} by ${by.value.toFixed()}%?`,
           ]
         : by && by.period !== 'other'
           ? by.period === 'month'
@@ -32,7 +33,7 @@ export function clarify(
             : [`What if gross income ${way} by ${money(by.value)} a year?`]
           : [];
       return reply(
-        'Is that net income (take-home, a month) or gross income (before tax, a year)? ' +
+        'Is that net income (take-home, a month), gross income (before tax, a year) or both? ' +
           'It matters: net income sets the monthly budget, and gross income sets the debt-to-income (DTI) limit.',
         suggestions,
       );
@@ -91,6 +92,11 @@ export function clarify(
       return reply('How much would they like to borrow? I can work out the income that needs.', [
         'What must they earn to borrow $1 million?',
       ]);
+    case 'not_solvable':
+      return reply(
+        'I can work backwards to income, rent, living expenses or card limits. For anything else, test an amount and see what it does.',
+        ['What must they earn to borrow $1 million?', 'What if the loan term was 25 years?'],
+      );
     case 'percent_of_zero':
       return reply(
         'That amount is $0 now, so a percentage makes no difference. Give the new amount instead.',
@@ -123,7 +129,7 @@ const FACTUAL_QUESTIONS = [
 ];
 
 export function decline(
-  reason: Extract<RespondReason, 'personal_advice' | 'unrelated' | 'lender_rules'>,
+  reason: Extract<RespondReason, 'personal_advice' | 'unrelated' | 'lender_rules'> | 'deposit',
 ): Answer {
   const text = {
     personal_advice:
@@ -132,6 +138,8 @@ export function decline(
       'I can only help with this borrowing estimate: why the amounts are what they are, how the lenders differ, and what a change would do.',
     lender_rules:
       'I can’t change interest rates or lender rules here. I can test a change to the client’s own details, such as income, expenses, loans, cards or the loan term.',
+    deposit:
+      'This works out the loan only, so it doesn’t use a deposit or a purchase price. Take the deposit off the price, then ask about the loan that is left, such as “Could they borrow $900,000?”',
   }[reason];
   return { ...EMPTY, kind: 'decline', answer: [text], suggestions: FACTUAL_QUESTIONS };
 }

@@ -15,6 +15,7 @@ import { COUNTED_PER } from '../common/pay-period.ts';
 import { scenarioInputsSchema } from '../common/inputs.schema.ts';
 import { listChanges } from '../common/input-changes.ts';
 import type { ChangeNote } from './resolve-changes.ts';
+import type { AskedFigure } from './question.ts';
 import type { Topic } from './tools.ts';
 import {
   budgetDifferences,
@@ -103,6 +104,7 @@ export function explain(
     // The figure that was asked for comes first. Who leads is only context.
     if (asksMeaning && MEANING[topic]) answer.push(MEANING[topic]);
     if (topic === 'interest_rate' && focus.length > 1) answer.push(lowestRate(focus));
+    if (topic === 'monthly_repayment' && focus.length > 1) answer.push(...lowestRepayment(focus));
     answer.push(...focus.map((result) => topicSentence(result, calculation.inputs, topic)));
     answer.push(standing(calculation, focus));
   }
@@ -149,6 +151,16 @@ function lowestRate(results: readonly LenderResult[]): string {
   const lowest = Math.min(...results.map((result) => result.interestRateBp));
   const who = results.filter((result) => result.interestRateBp === lowest);
   return `${names(who)} ${who.length === 1 ? 'charges' : 'charge'} the lowest interest rate, ${percent(lowest)}.`;
+}
+
+function lowestRepayment(results: readonly LenderResult[]): string[] {
+  const lending = results.filter((result) => !new Decimal(result.maximum).isZero());
+  if (lending.length < 2) return [];
+  const lowest = Decimal.min(...lending.map((result) => result.monthlyRepayment));
+  const who = lending.filter((result) => lowest.eq(result.monthlyRepayment));
+  return [
+    `${names(who)} ${who.length === 1 ? 'has' : 'have'} the lowest repayment, ${money(lowest)} a month.`,
+  ];
 }
 
 /** Always states who really leads, so a wrong premise in the question is corrected. */
@@ -239,6 +251,7 @@ export function whatIf(
   { before, after, changes, notes }: Tested,
   goal: Decimal | null = null,
   lenderKeys: readonly string[] = [],
+  figure: AskedFigure | null = null,
 ): Answer {
   const highestChange = new Decimal(after.highestMaximum).minus(before.highestMaximum);
   const highest = highestSentence(before, after, highestChange);
@@ -249,6 +262,7 @@ export function whatIf(
       : [
           changes.map(changeSentence).join(' '),
           ...(goal ? [goalSentence(after, withKeys(after, lenderKeys), goal)] : []),
+          ...(figure ? figureMoves(before, after, lenderKeys, figure) : []),
           // A lender that was asked about comes before the overall picture.
           ...(lenderKeys.length > 0 ? [...moves, highest] : [highest, ...moves]),
         ];
@@ -262,6 +276,44 @@ export function whatIf(
     variant: after,
     highestChange: highestChange.toFixed(2),
   };
+}
+
+/** For "how would the repayment change?", where the loan amount alone is no answer. */
+function figureMoves(
+  before: CalculationResponse,
+  after: CalculationResponse,
+  lenderKeys: readonly string[],
+  figure: AskedFigure,
+): string[] {
+  return withKeys(after, lenderKeys).map((now) => {
+    const was = before.results.find((result) => result.lenderKey === now.lenderKey)!;
+    return `${now.lenderName}: ${figure === 'repayment' ? repaymentMove(was, now) : budgetMove(was, now)}.`;
+  });
+}
+
+function repaymentMove(was: LenderResult, now: LenderResult): string {
+  const [couldLend, canLend] = [was, now].map((result) => !new Decimal(result.maximum).isZero());
+  if (!canLend) return `there is no repayment${couldLend ? ' any more' : ''}, because it can’t lend`;
+  const change = new Decimal(now.monthlyRepayment).minus(was.monthlyRepayment);
+  const loan =
+    was.maximum === now.maximum
+      ? `on the same loan of ${money(now.maximum)}`
+      : `on a loan of ${money(now.maximum)} instead of ${money(was.maximum)}`;
+  if (change.isZero()) return `the repayment stays at ${money(now.monthlyRepayment)} a month, ${loan}`;
+  return (
+    `the repayment ${change.isPositive() ? 'rises' : 'falls'} by ${money(change)}, ` +
+    `from ${money(was.monthlyRepayment)} to ${money(now.monthlyRepayment)} a month, ${loan}`
+  );
+}
+
+function budgetMove(was: LenderResult, now: LenderResult): string {
+  const surplus = new Decimal(now.surplus);
+  const change = surplus.minus(was.surplus);
+  const left = surplus.isNegative()
+    ? `a shortfall of ${money(surplus)} each month`
+    : `${money(surplus)} is left each month`;
+  if (change.isZero()) return `${left}, the same as now`;
+  return `${left}, ${money(change)} ${change.isPositive() ? 'more' : 'less'} than now`;
 }
 
 /** Any other answer about changed details says what changed, and can be put on screen too. */

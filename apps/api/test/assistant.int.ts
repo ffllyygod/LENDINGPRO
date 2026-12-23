@@ -312,6 +312,75 @@ describe('POST /api/assistant/questions', () => {
   });
 });
 
+describe('questions in a broker’s own words', () => {
+  // Its own app, because these would use up the shared outbound limit.
+  let ownApp: NestExpressApplication;
+  beforeAll(async () => void ({ app: ownApp } = await createApp()));
+  afterAll(() => ownApp.close());
+
+  it('works out what they should earn, which is not advice', async () => {
+    respondWith(() =>
+      modelCalls(calculate({ question_type: 'work_backwards', target_loan: 1_000_000, solve_for: 'income' })),
+    );
+    const response = await ask('What should their income be to borrow $1 million?', { server: ownApp });
+    expect(response.body).toMatchObject({ kind: 'target' });
+  });
+
+  it('says what it can work backwards to, instead of answering about income', async () => {
+    respondWith(() => modelCalls(calculate({ question_type: 'work_backwards', target_loan: 900_000 })));
+    const response = await ask('How many children could they have and still borrow $900,000?', {
+      server: ownApp,
+    });
+    expect(response.body).toMatchObject({ kind: 'clarify', targets: [] });
+    expect((response.body as AskResponse).answer[0]).toContain(
+      'income, rent, living expenses or card limits',
+    );
+  });
+
+  it('explains that a deposit is not part of the calculation', async () => {
+    respondWith(() => modelCalls(calculate({ question_type: 'explain_result', target_loan: 1_100_000 })));
+    const response = await ask('They have a $200,000 deposit. Can they buy a $1.1 million house?', {
+      server: ownApp,
+    });
+    expect(response.body).toMatchObject({ kind: 'decline', lenders: [], next: { answered: true } });
+    expect((response.body as AskResponse).answer[0]).toContain('deposit');
+  });
+
+  it('answers a what-if about the repayment with the repayment', async () => {
+    const quote = 'the loan term was 25 years';
+    const changes = [{ field: 'termYears', operation: 'set', value: 25, quote }];
+    respondWith(() =>
+      modelCalls(calculate({ question_type: 'test_change', lenders: ['Lender B'], changes })),
+    );
+    const response = await ask(`How much would the monthly repayment with Lender B change if ${quote}?`, {
+      server: ownApp,
+    });
+    expect((response.body as AskResponse).answer[1]).toContain('from $5,486.52 to $5,655.46 a month');
+  });
+
+  // Seen on the live site: the model called a new question a follow-up, and
+  // the reply was about a number from the question before it.
+  it('answers a complete question even when the last one was never settled', async () => {
+    const previous = {
+      question: 'Can they borrow $1.1m with 20% saved?',
+      answered: false,
+      inputs: CASE_2,
+    };
+    const answerTo = async (question: string) => {
+      respondWith(() => modelCalls(calculate({ question_type: 'explain_result', follows_on: true })));
+      const call = ask(question, { server: ownApp, body: { previous } });
+      return (await call).body as AskResponse;
+    };
+    const complete = 'Which matters more here, the rent haircut or the living expense floor?';
+    expect(await answerTo(complete)).toMatchObject({
+      kind: 'explain',
+      next: { question: complete, answered: true },
+    });
+    // A reply still has to settle what was asked.
+    expect(await answerTo('Yes please')).toMatchObject({ kind: 'clarify' });
+  });
+});
+
 describe('replies that are not a valid tool call', () => {
   // Fresh for each case, because the attempts would use up the shared outbound limit.
   let ownApp: NestExpressApplication;

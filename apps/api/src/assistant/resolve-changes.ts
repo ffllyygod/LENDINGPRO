@@ -22,6 +22,7 @@ export type ClarifyReason =
   | 'negative_amount'
   | 'percent_of_zero'
   | 'no_loans'
+  | 'not_solvable'
   | 'not_allowed';
 
 export type ChangeNote =
@@ -168,9 +169,12 @@ function resolve(
   );
   const next: ScenarioInputs = { ...start };
   const enteredAs = { ...start.enteredAs };
+  // "Both" answers "net or gross?", but only when the model then changes both.
+  const coversBothIncomes =
+    pending !== null && /\bboth\b/i.test(question) && changed.has('netMonthly') && changed.has('grossAnnual');
   for (const change of changes) {
     const { field, operation } = change;
-    const { mention, value, entered, isSettled } = findAmount(change, now, pending);
+    const { mention, value, entered, isSettled } = findAmount(change, now, pending, coversBothIncomes);
     const current = new Decimal(start[field]);
     if (isPercent(operation) && current.isZero()) throw new NeedsAnswer('percent_of_zero');
     let amount = value;
@@ -367,6 +371,7 @@ function findAmount(
   { field, operation, value, quote }: ProposedChange,
   now: Source,
   pending: Source | null,
+  coversBothIncomes: boolean,
 ): Amount {
   const sources = pending ? [now, pending] : [now];
   const source = sources.find((one) => one.quotes(quote));
@@ -376,7 +381,8 @@ function findAmount(
   // Net income sets one limit and gross income the other, so a guess could be badly wrong.
   if (
     (field === 'netMonthly' || field === 'grossAnnual') &&
-    !sources.some(({ text }) => FIELD_WORDS[field].test(text))
+    !sources.some(({ text }) => FIELD_WORDS[field].test(text)) &&
+    !coversBothIncomes
   ) {
     throw new NeedsAnswer('income_type_unclear');
   }
@@ -420,6 +426,9 @@ function findAmount(
   });
   if (!mention) throw new NeedsAnswer('to_or_by');
   if (mention.negative) throw new NeedsAnswer('negative_amount');
+  // One amount for net and gross. A percentage suits both, but "$1,000" is monthly for one and yearly for the other.
+  const isShared = (field === 'netMonthly' || field === 'grossAnnual') && source.used.has(mention);
+  if (isShared && !mention.percent && !mention.period) throw new NeedsAnswer('period_unclear');
   source.used.add(mention);
 
   if (inYears(mention)) {

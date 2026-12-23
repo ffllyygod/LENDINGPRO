@@ -263,17 +263,21 @@ describe('resting a provider', () => {
       expect(await callsDuring(() => ask(router))).toEqual(['NV1']);
     });
 
-    it('waits longer each time it is refused again', async () => {
-      replies = { NV1: status(429) };
+    it('waits longer each time it is refused, and never past the time limit', async () => {
+      vi.spyOn(Math, 'random').mockReturnValue(0);
+      const startedAt = Date.now();
+      const times: number[] = [];
+      const refuse = status(429);
+      replies = { NV1: () => (times.push((Date.now() - startedAt) / 1_000), refuse()) };
       const router = new ProviderRouter(config(onlyNvidia));
-      expect(await settle(router, 7_000)).toBeInstanceOf(NoProviderAvailable);
-      expect(calls).toEqual(['NV1', 'NV1']);
-      // The second rest is 10 to 12.5 seconds. The next question waits for its end, and asks once.
-      expect(await settle(router, 15_000)).toBeInstanceOf(NoProviderAvailable);
-      expect(calls).toEqual(['NV1', 'NV1', 'NV1']);
-      // The third rest is longer than a question may take.
+      expect(await settle(router, 13_000)).toBeInstanceOf(NoProviderAvailable);
+      expect(times.map(Math.floor)).toEqual([0, 3, 9]);
+      // It now rests until second 21. The next question waits for that, and asks once.
+      expect(await settle(router, 13_000)).toBeInstanceOf(NoProviderAvailable);
+      expect(times.map(Math.floor)).toEqual([0, 3, 9, 21]);
+      // This rest is longer than a question may take, so nothing is sent.
       expect(await settle(router, 1_000)).toBeInstanceOf(NoProviderAvailable);
-      expect(calls).toHaveLength(3);
+      expect(times).toHaveLength(4);
     });
 
     it('stops waiting when the user leaves', async () => {
