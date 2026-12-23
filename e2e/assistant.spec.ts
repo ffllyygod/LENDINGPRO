@@ -75,6 +75,17 @@ test('answers with figures, and applies a change only when asked to', async ({ p
   await expect(page.getByRole('button', { name: 'Use these details' })).toHaveCount(0);
 });
 
+test('says so when the AI service is busy and the answer takes longer', async ({ page }) => {
+  let finish = () => {};
+  await answerWithSmallerCards(page, new Promise<void>((resolve) => (finish = resolve)));
+  await loadCouple(page);
+  await ask(page, 'What if card limits dropped to $5,000?');
+  await expect(panel(page).getByText('Running the calculator…')).toBeVisible();
+  await expect(panel(page).getByText('The free AI service is busy. Still trying…')).toBeVisible();
+  finish();
+  await expect(page.getByRole('button', { name: 'Use these details' })).toBeVisible();
+});
+
 test('sends the last question along, so that a follow-up continues from it', async ({ page }) => {
   await answerWithSmallerCards(page);
   await loadCouple(page);
