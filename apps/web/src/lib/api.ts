@@ -4,7 +4,9 @@ import type {
   AskResponse,
   CalculationResponse,
   FieldError,
+  LenderRules,
   SavedScenario,
+  SaveLenderRequest,
   SaveScenarioRequest,
   ScenarioSummary,
   UpdateScenarioRequest,
@@ -27,7 +29,17 @@ const isApiError = (body: unknown): body is ApiError =>
 // The free host can take about a minute to wake, so requests wait longer than usual.
 const TIMEOUT_MS = 90_000;
 
-async function call<T>(method: string, path: string, body?: unknown, cancel?: AbortSignal): Promise<T> {
+interface Options {
+  cancel?: AbortSignal;
+  password?: string;
+}
+
+async function call<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  { cancel, password }: Options = {},
+): Promise<T> {
   let response: Response;
   let payload: unknown;
   // Written by hand because AbortSignal.any is missing from some browsers Next.js supports.
@@ -41,7 +53,10 @@ async function call<T>(method: string, path: string, body?: unknown, cancel?: Ab
       method,
       signal: controller.signal,
       ...(body !== undefined && {
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(password !== undefined && { 'X-Admin-Password': password }),
+        },
         body: JSON.stringify(body),
       }),
     });
@@ -61,6 +76,14 @@ async function call<T>(method: string, path: string, body?: unknown, cancel?: Ab
 }
 
 export const api = {
+  lenderRules: () => call<LenderRules>('GET', 'lenders'),
+  unlockLenders: (password: string) => call<LenderRules>('POST', 'lenders/unlock', {}, { password }),
+  addLender: (lender: SaveLenderRequest, password: string) =>
+    call<LenderRules>('POST', 'lenders', lender, { password }),
+  updateLender: (key: string, lender: SaveLenderRequest, password: string) =>
+    call<LenderRules>('PUT', `lenders/${encodeURIComponent(key)}`, lender, { password }),
+  removeLender: (key: string, rulesVersion: string, password: string) =>
+    call<LenderRules>('DELETE', `lenders/${encodeURIComponent(key)}`, { rulesVersion }, { password }),
   health: () => call<{ status: string }>('GET', 'health'),
   calculate: (inputs: unknown) => call<CalculationResponse>('POST', 'calculations', inputs),
   listScenarios: () => call<ScenarioSummary[]>('GET', 'scenarios'),
@@ -69,5 +92,5 @@ export const api = {
   updateScenario: (id: string, request: UpdateScenarioRequest) =>
     call<SavedScenario>('PUT', `scenarios/${id}`, request),
   ask: (request: AskRequest, cancel: AbortSignal) =>
-    call<AskResponse>('POST', 'assistant/questions', request, cancel),
+    call<AskResponse>('POST', 'assistant/questions', request, { cancel }),
 };
