@@ -13,7 +13,7 @@ The API runs on a free plan that sleeps after 15 idle minutes, so the first calc
 2. Open **Show working** for Lender B.
 3. Ask "How much would the limit change if the credit card limit dropped to $5,000?"
 4. Save the scenario, reload the page and open it again from **Saved scenarios**.
-5. Choose **Print or save PDF** for a one-page client copy.
+5. Choose **Print or save PDF** for a client copy, one page for up to four lenders.
 
 The lenders and sample clients are made up. Please don't enter real client details.
 
@@ -93,7 +93,7 @@ There is one calculator: [`calculate.ts`](apps/api/src/calculations/calculate.ts
 | No accounts. A random cookie owns the saved scenarios | Accounts are outside the brief | Clearing cookies loses access to saved work |
 | Free AI models from two providers, NVIDIA then OpenRouter | One slow or full service does not stop the assistant | More code than a single call. Free models can change without notice |
 | One password for lender rules, and anyone can read them | Reviewers can see the rules but cannot change results for everyone | No record of who made a change |
-| PDF export uses the browser's print window | No second layout to maintain | One extra step for the user |
+| PDF export uses the browser's print window | No PDF library. Only a small print page to maintain | One extra step for the user |
 
 ### When the AI fails
 
@@ -115,6 +115,7 @@ Run on 23 December 2026 with real models. The score checks the values and the ty
 | 26 held-out questions, first run | 25/26 |
 | Same 26, after changing the prompt and checks | 25/26 |
 | Same 26, after retrying broken tool calls | 26/26 |
+| Both sets again, after lenders went by name in the prompt | 10/10 and 26/26, on NVIDIA |
 
 The held-out questions were written before the prompt was tuned. Only the first 25/26 is a fair result for unseen questions, because later changes were informed by it. The latest runs are saved in [`eval-results-main.json`](docs/eval-results-main.json) and [`eval-results-held-out.json`](docs/eval-results-held-out.json).
 
@@ -132,13 +133,15 @@ The held-out questions were written before the prompt was tuned. Only the first 
 
 The full record is in the [development journal](docs/journal).
 
-**What they wrote.** Codex drafted the plan: requirements, calculation notes and the first design. Claude Code wrote the application code, tests, pipeline and this README. Separate Claude agents reviewed the calculator and the assistant.
+**What they wrote.** Codex drafted the plan: requirements, calculation notes and the first design. Claude Code wrote the application code, tests, pipeline and this README. Separate Claude agents reviewed the calculator, the assistant, the lender rules screen and the PDF.
 
 **What I decided.** The hosting, the order of AI providers, the plain minimal design, answering the car loan question with a stated assumption, and adding the lender rules screen that the plan had left out.
 
 **What was changed after review**
 - Checks on the assistant first looked for known problem phrases. A review found that "$20,000 more a year" was added to monthly income. The rule was turned around, so anything the server cannot account for becomes a question. 48 new tests failed before that fix.
 - All failover tests passed, but a real call with a wrong key did not fail over. NVIDIA answers with 403, which the scripted provider had not copied.
+- Two admins changing different lenders at the same moment sometimes got a server error. The existing test changed the same lender twice, which never showed it.
+- The PDF was unreadable with more than five lenders, although the rules screen allows 20.
 - 78 passing unit tests missed eight figures in the breakdown. One full comparison now covers them.
 
 **What was thrown away.** Codex's first design with a cream background and serif headline, a planned signing secret for a cookie that is already random, a shared types package, an animation that briefly showed bars at the wrong length, and a layout that made four lenders overlap.
@@ -147,7 +150,8 @@ The full record is in the [development journal](docs/journal).
 
 - Not tested with a screen reader, in Safari or Firefox, or on a real phone.
 - The assistant has no memory. "And for Lender B?" needs to be asked in full.
-- Rate limits are kept in the API's memory. They reset on restart and would need a shared store to run more than one copy. Limits by address can be avoided by calling the API directly.
+- Rate limits are kept in the API's memory. They reset on restart and would need a shared store to run more than one copy. Limits by address can be avoided by calling the API directly, so a determined script could still fill the free database.
+- Saved scenarios cannot be deleted, and the list shows the newest 100.
 - There is no staging site or automatic rollback. A failed step stops the release.
 - The release check expects the brief's amounts, so it fails if someone leaves changed lender rules on the live site. Each release also saves one made-up scenario there.
 
