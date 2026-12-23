@@ -8,7 +8,8 @@ export const saveScenarioSchema = z.strictObject({
     .trim()
     .min(1, 'Enter a name for this scenario')
     .max(80, 'Use 80 characters or fewer')
-    .regex(/^\P{Cc}*$/u, 'Remove the hidden characters from the name'),
+    .regex(/^\P{Cc}*$/u, 'Remove the hidden characters from the name')
+    .regex(/[\p{L}\p{N}\p{P}\p{S}]/u, 'Enter a name for this scenario'),
   inputs: scenarioInputsSchema,
   rulesVersion: z.string().min(1).max(64),
 }) satisfies z.ZodType<SaveScenarioRequest>;

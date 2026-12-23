@@ -434,6 +434,7 @@ describe('history and undo', () => {
     const outdated = await send('post', `/history/${id}/undo`, { rulesVersion: '0'.repeat(16) });
     expect(codeOf(outdated)).toBe('rules_changed');
     expect((await undo(999_999)).status).toBe(404);
+    expect((await undo(9_999_999_999)).status).toBe(404); // larger than the column can hold
     expect((await undo(id, { origin: 'https://elsewhere.example' })).status).toBe(403);
   });
 });

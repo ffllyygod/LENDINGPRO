@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import type { z } from 'zod';
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
-import { workBackwards } from '../calculations/work-backwards.ts';
+import { SOLVABLE, workBackwards } from '../calculations/work-backwards.ts';
 import { CalculationService } from '../calculations/calculation.service.ts';
 import { ApiException } from '../common/api-exception.ts';
 import type {
   AskRequest,
   AskResponse,
   CalculationResponse,
+  InputField,
   PreviousQuestion,
   ScenarioInputs,
 } from '../contracts.ts';
@@ -24,7 +25,15 @@ import {
   type RoutedReply,
 } from './provider-router.ts';
 import type { ToolCall } from './provider-client.ts';
-import { asksForAdvice, hideLenderNames, numberMentions, termIn } from './question.ts';
+import {
+  asksAboutDeposit,
+  asksForAdvice,
+  figureAskedFor,
+  hideLenderNames,
+  isCompleteQuestion,
+  numberMentions,
+  termIn,
+} from './question.ts';
 import { MAX_QUESTION_LENGTH } from './assistant.schema.ts';
 import { listChanges } from '../common/input-changes.ts';
 import { RateLimit } from '../common/rate-limit.ts';
@@ -133,7 +142,7 @@ export class AssistantService {
         ? parse(calculateArguments(names), args).follows_on
         : parse(respondArguments, args).follows_on,
     );
-    const previous = followsOn ? request.previous : undefined;
+    let previous = followsOn ? request.previous : undefined;
     // Nothing was calculated, so the next question starts where this one did.
     const say = (answer: Answer) => ({
       tool: call.name,
@@ -156,6 +165,9 @@ export class AssistantService {
       return say(clarify('unknown_lender', mentions, new Intl.ListFormat('en-AU').format(names)));
     }
     if (extra.length > 0) return say(clarify('one_question', mentions));
+    const changesSomething =
+      call.name === CALCULATE && parse(calculateArguments(names), call.arguments).changes?.length;
+    if (asksAboutDeposit(question) && !changesSomething) return say(decline('deposit'));
     const [reason] = reasons;
     if (reason === 'unrelated' || reason === 'lender_rules') return say(decline(reason));
     if (reason && reason !== 'personal_advice') {
@@ -163,7 +175,8 @@ export class AssistantService {
     }
 
     const proposal = hideNamesInQuotes(parse(calculateArguments(names), call.arguments), names);
-    const resolved = resolveChanges(proposal, {
+    const shown = baseline.results.map((result) => result.maximum);
+    let resolved = resolveChanges(proposal, {
       question,
       previous: previous && {
         answered: previous.answered,
@@ -172,8 +185,13 @@ export class AssistantService {
       },
       start: previous?.inputs ?? request.inputs,
       screen: request.inputs,
-      shown: baseline.results.map((result) => result.maximum),
+      shown,
     });
+    if (!resolved.ok && previous && !previous.answered && isCompleteQuestion(question)) {
+      // The model may take a new question for a reply. If it stands by itself, the old one can go.
+      const alone = resolveChanges(proposal, { question, start: request.inputs, shown });
+      if (alone.ok) [resolved, previous] = [alone, undefined];
+    }
     if (!resolved.ok) return say(clarify(resolved.reason, mentions, resolved.detail));
 
     const answer = this.calculate(proposal, question, resolved, baseline, ruleSet);
@@ -209,6 +227,7 @@ export class AssistantService {
     const context = { before: baseline, after, changes, notes };
 
     if (proposal.question_type === 'work_backwards' && target) {
+      if (!proposal.solve_for && namesOnlyUnsolvable(question, changes)) return clarify('not_solvable', []);
       const targets = (chosen.length > 0 ? chosen : ruleSet.rules).map((rule) =>
         workBackwards(inputs, rule, target, proposal.solve_for ?? 'income'),
       );
@@ -222,7 +241,7 @@ export class AssistantService {
         !proposal.topic &&
         !/\b(?:why|how|explain)\b/i.test(question));
     const isWhatIf = hasChanges || (keepsChange && isSameAgain && !proposal.asks_meaning);
-    if (isWhatIf) return whatIf(context, target, keys);
+    if (isWhatIf) return whatIf(context, target, keys, figureAskedFor(question));
     if (proposal.question_type === 'find_biggest_constraint') {
       return continued(constraints(after, run, fieldsNamed(question)), context);
     }
@@ -324,6 +343,16 @@ function parse<T>(schema: { safeParse(value: unknown): { success: boolean; data?
   }
   throw unverified();
 }
+
+/** "How many children could they have?" Income is only the default when nothing else is named. */
+const namesOnlyUnsolvable = (question: string, changes: readonly { field: InputField }[]) => {
+  const asked = fieldsNamed(question).filter((field) => !changes.some((change) => change.field === field));
+  return (
+    asked.length > 0 &&
+    asked.every((field) => !SOLVABLE.some((solvable) => solvable === field)) &&
+    !/\b(?:earn\w*|incomes?|pay|paid|salar(?:y|ies)|wages?)\b/i.test(question)
+  );
+};
 
 /**
  * "Lender Z" must be questioned, not quietly answered with other lenders. The

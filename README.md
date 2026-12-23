@@ -4,7 +4,7 @@ A borrowing power calculator for mortgage brokers. Enter a client's details once
 
 **Live app:** https://lendingpro-snowy.vercel.app
 
-The API runs on a free plan that sleeps after 15 idle minutes, so the first calculation can take about a minute. The page says so while you wait.
+The API runs on a free plan that sleeps after 15 idle minutes, so the first calculation can take about a minute. The page says so and keeps trying. The assistant uses free AI services, which are sometimes busy, so an answer can take up to 15 seconds or ask you to try again.
 
 ![Three lenders compared, with an answered question about a lower credit card limit](docs/images/comparison.png)
 
@@ -13,7 +13,7 @@ The API runs on a free plan that sleeps after 15 idle minutes, so the first calc
 2. Ask "How much would the limit change if the credit card limit dropped to $5,000?", then "And if rent rose by $500 a month as well?"
 3. Work backwards. Ask "What must they earn to borrow $1 million?", "How much rent would get them $1 million with Lender B?" or "How low must card limits be to borrow $950,000?"
 4. Save the scenario, change something, save it as new, then open **Saved scenarios** and choose **Compare two**.
-5. Open **Lender rules**. With the admin password you can describe a lender in your own words, save it, and undo it.
+5. Open **Lender rules**. With the admin password, which is not in this repository but comes with the submission, you can describe a lender in your own words, save it, and undo it.
 
 The lenders and sample clients are made up. Please don't enter real client details.
 
@@ -76,7 +76,7 @@ More detail: [assistant](docs/assistant.md), [AI providers and failover](docs/pr
 | One password for lender rules, and anyone can read them | Reviewers can see the rules but not change them for everyone | The history shows what changed and when, but not who |
 | Two free AI providers, NVIDIA then OpenRouter | One slow or full service does not stop the assistant | More code than a single call. Free models can change without notice |
 
-If no AI provider answers within 15 seconds, the chat says so and everything else keeps working. Each call logs its prompt version, tools, time, tokens and cost, never the question, client figures or keys.
+A busy AI provider is asked again after a few seconds. If none answers within 15 seconds, the chat says so and everything else keeps working. Each call logs its prompt version, tools, time, tokens and cost, never the question, client figures or keys.
 
 GitHub Actions runs every check on each pull request. A merge to `main` updates the database, releases the API to Render and the web app to Vercel, then checks the live site in a browser.
 
@@ -89,7 +89,7 @@ Real models, 23 December 2026, prompt `ask-6`, on NVIDIA. The score checks the v
 | 10 main questions | 10/10 |
 | 26 held-out questions, written before the prompt was tuned | 26/26. The first run scored 25/26 |
 | 24 questions the assistant once got wrong | 23/24 |
-| 23 broker questions: follow-ups, working backwards and everyday wording | 18 of the first 21. Two were added later and are not scored yet |
+| 28 broker questions: follow-ups, working backwards and everyday wording | 18 of the first 21. Seven were added later and are not scored yet |
 | 14 descriptions of a lender | 14/14 |
 
 Only the first 25/26 is a fair result for unseen questions, because later changes were informed by these sets. The misses:
@@ -98,7 +98,7 @@ Only the first 25/26 is a fair result for unseen questions, because later change
 - **"Do not change my card limit to $5,000. Why is Lender B lower?"** gets a needless question back instead of an answer.
 - **"What does DTI mean?"** was answered about interest rates. The code now prevents this, with a unit test. The set has not been run in full since, because the day's free allowance ran out.
 
-Results by question are in [`docs`](docs) as `eval-results-*.json`. The broker and review files are from the last run with prompt `ask-5`.
+Totals and failures are in [`docs`](docs) as `eval-results-*.json`. The broker and review files there are from an earlier run with prompt `ask-5`, so their scores differ from this table. The later runs were not saved.
 
 ## Assumptions where the brief was unclear
 
@@ -120,6 +120,7 @@ What reviews changed:
 - "$20,000 more a year" was added to monthly income. The check was turned around, so anything the API cannot account for becomes a question. 48 new tests failed before that fix.
 - All failover tests passed, but a real call with a wrong key did not fail over. NVIDIA answers with 403, which the scripted provider had not copied.
 - The checks on wording then grew too large and refused natural questions. Now the model quotes the words behind each change, and the API checks those words.
+- A test of the live site found the assistant offline after one question. The free service was busy for about ten seconds, but our own rule then stopped asking it for a minute. It now waits a few seconds and asks again.
 
 Thrown away: a cream and serif design, a signing secret for a cookie that is already random, a shared types package, and an animation that briefly showed wrong bar lengths. The full record is in the [development journal](docs/journal).
 

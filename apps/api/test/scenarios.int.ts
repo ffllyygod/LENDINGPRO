@@ -186,6 +186,7 @@ describe('isolation between browsers', () => {
 describe('bad requests', () => {
   it.each([
     ['a blank name', { name: '   ' }, 'name', 'Enter a name for this scenario'],
+    ['an invisible name', { name: '\u200b' }, 'name', 'Enter a name for this scenario'],
     ['a long name', { name: 'x'.repeat(81) }, 'name', 'Use 80 characters or fewer'],
     [
       'a bad input',

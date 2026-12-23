@@ -189,6 +189,7 @@ async function main(): Promise<void> {
     medianMs: times[Math.floor(times.length / 2)],
     slowestMs: times.at(-1),
     failures: results.filter((result) => !result.passed).map(({ id, problems }) => ({ id, problems })),
+    results: results.map(({ id, passed, ms }) => ({ id, passed, ms })),
   };
   console.log(
     `\n${passed}/${results.length} passed with prompt ${PROMPT_VERSION} on ${summary.models.join(', ')}`,

@@ -248,6 +248,7 @@ describe('clarify', () => {
     expect(ask('What if pay fell 5%?')).toEqual([
       'What if net income falls by 5%?',
       'What if gross income falls by 5%?',
+      'What if net and gross income both fall by 5%?',
     ]);
   });
 
@@ -262,4 +263,48 @@ describe('clarify', () => {
       expect(clarify(reason, []).answer.join(' ')).not.toMatch(/\$\d/);
     }
   });
+});
+
+describe('a what-if about a figure other than the loan amount', () => {
+  const ask = (patch: Partial<ScenarioInputs>, figure: 'repayment' | 'budget', keys: string[] = []) => {
+    const next = { ...CASE_2, ...patch };
+    const tested = {
+      before: calculate(CASE_2),
+      after: calculate(next),
+      changes: listChanges(CASE_2, next),
+      notes: [],
+    };
+    return whatIf(tested, null, keys, figure).answer;
+  };
+
+  it('gives the repayment first, then the loan amount', () => {
+    expect(ask({ termYears: 25 }, 'repayment', ['B']).slice(1, 3)).toEqual([
+      'Lender B: the repayment rises by $168.94, from $5,486.52 to $5,655.46 a month, on a loan of $887,000 instead of $926,000.',
+      'Lender B loses $39,000, to $887,000.',
+    ]);
+  });
+
+  it('says when a repayment stays the same or there is none', () => {
+    expect(ask({ cardLimits: '5000' }, 'repayment', ['A'])[1]).toBe(
+      'Lender A: the repayment stays at $5,660.01 a month, on the same loan of $935,000.',
+    );
+    expect(ask({ netMonthly: '0' }, 'repayment', ['A'])[1]).toBe(
+      'Lender A: there is no repayment any more, because it can’t lend.',
+    );
+  });
+
+  it('gives what is left each month', () => {
+    expect(ask({ rentMonthly: '2900' }, 'budget', ['B'])[1]).toBe(
+      'Lender B: $7,755 is left each month, $375 more than now.',
+    );
+    expect(ask({ netMonthly: '0' }, 'budget', ['B'])[1]).toMatch(
+      /^Lender B: a shortfall of \$[\d,]+ each month, \$12,800 less than now\.$/,
+    );
+  });
+});
+
+it('names the lender with the lowest repayment', () => {
+  const { answer } = explain(calculate(CASE_2), undefined, 'monthly_repayment');
+  expect(answer[0]).toBe('Lender B has the lowest repayment, $5,486.52 a month.');
+  expect(explain(calculate(CASE_2), ['A'], 'monthly_repayment').answer[0]).toContain('Lender A: $5,660.01');
 });

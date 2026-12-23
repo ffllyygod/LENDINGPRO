@@ -12,6 +12,9 @@ import { LenderRepository } from './lender.repository.ts';
 export const MAX_LENDERS = 20;
 const HISTORY_LENGTH = 20;
 
+/** PostgreSQL refuses to look up anything larger in an integer column. */
+const LARGEST_ID = 2_147_483_647;
+
 @Injectable()
 export class LenderService {
   private readonly logger = new Logger('LenderRules');
@@ -86,7 +89,7 @@ export class LenderService {
   /** Puts a lender back as it was before one change, unless it has changed again since. */
   undo(id: number, rulesVersion: string): Promise<LenderRules> {
     return this.change('undo', rulesVersion, async (transaction, { rules }) => {
-      const row = await transaction.lenderChange.findUnique({ where: { id } });
+      const row = id <= LARGEST_ID ? await transaction.lenderChange.findUnique({ where: { id } }) : null;
       if (!row) throw notFound('That change no longer exists.');
       const { lenderKey: key, sortOrder } = row;
       const { before, after } = snapshots(row);

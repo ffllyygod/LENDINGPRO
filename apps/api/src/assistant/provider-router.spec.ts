@@ -221,8 +221,8 @@ describe('resting a provider', () => {
     expect(await next(2_000)).toEqual(['NV1']);
   });
 
-  it('stays off after payment is required or the model is missing', async () => {
-    for (const code of [402, 404, 410]) {
+  it('stays off when the model is missing', async () => {
+    for (const code of [404, 410]) {
       const next = await restAfter(status(code));
       expect(await next(7 * 24 * 3_600_000)).toEqual(['OR1']);
     }
@@ -233,6 +233,64 @@ describe('resting a provider', () => {
       Response.json({ error: { code: 429, message: 'Rate limit exceeded: free-models-per-day' } }),
     );
     expect(await next(3_600_000)).toEqual(['OR1']);
+  });
+
+  it('tries a used-up allowance again after midnight UTC, when free allowances reset', async () => {
+    for (const reply of [status(402), status(429, {}, 'free-models-per-day')]) {
+      vi.setSystemTime(new Date('2026-12-23T18:00:00Z'));
+      const next = await restAfter(reply);
+      expect(await next(5 * 3_600_000)).toEqual(['OR1']);
+      expect(await next(3_600_000 + 1)).toEqual(['NV1']);
+    }
+  });
+
+  // Seen on the live site: NVIDIA refused for about ten seconds, and the
+  // assistant then stayed off for a minute.
+  describe('when a provider is busy and no other can answer', () => {
+    const onlyNvidia = { OPENROUTER_API_KEY_1: '', OPENROUTER_API_KEY_2: '' };
+    const settle = async (router: ProviderRouter, ms: number) => {
+      const result = ask(router).catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(ms);
+      return result;
+    };
+
+    it('waits a few seconds and asks the same key once more', async () => {
+      let refusals = 1;
+      replies = { NV1: () => (refusals-- > 0 ? status(429)() : ok()) };
+      const router = new ProviderRouter(config(onlyNvidia));
+      expect(await settle(router, 7_000)).toMatchObject({ provider: 'nvidia', attempts: 2 });
+      expect(calls).toEqual(['NV1', 'NV1']);
+      expect(await callsDuring(() => ask(router))).toEqual(['NV1']);
+    });
+
+    it('waits longer each time it is refused, and never past the time limit', async () => {
+      vi.spyOn(Math, 'random').mockReturnValue(0);
+      const startedAt = Date.now();
+      const times: number[] = [];
+      const refuse = status(429);
+      replies = { NV1: () => (times.push((Date.now() - startedAt) / 1_000), refuse()) };
+      const router = new ProviderRouter(config(onlyNvidia));
+      expect(await settle(router, 13_000)).toBeInstanceOf(NoProviderAvailable);
+      expect(times.map(Math.floor)).toEqual([0, 3, 9]);
+      // It now rests until second 21. The next question waits for that, and asks once.
+      expect(await settle(router, 13_000)).toBeInstanceOf(NoProviderAvailable);
+      expect(times.map(Math.floor)).toEqual([0, 3, 9, 21]);
+      // This rest is longer than a question may take, so nothing is sent.
+      expect(await settle(router, 1_000)).toBeInstanceOf(NoProviderAvailable);
+      expect(times).toHaveLength(4);
+    });
+
+    it('stops waiting when the user leaves', async () => {
+      replies = { NV1: status(429) };
+      const user = new AbortController();
+      const result = ask(new ProviderRouter(config(onlyNvidia)), user.signal).catch(
+        (error: unknown) => error,
+      );
+      await vi.advanceTimersByTimeAsync(1_000);
+      user.abort();
+      expect(await result).toBeInstanceOf(RequestCancelled);
+      expect(calls).toEqual(['NV1']);
+    });
   });
 
   // Seen while testing: the backup had used its free allowance, so one slow reply
@@ -258,8 +316,8 @@ describe('resting a provider', () => {
     expect(await callsDuring(() => ask(router))).toEqual(['OR1']);
   });
 
-  it('never uses the last resort to get around a limit or a requested wait', async () => {
-    replies = { NV1: status(429), OR1: status(503, { 'retry-after': '40' }) };
+  it('never cuts short a wait that a provider asked for', async () => {
+    replies = { NV1: status(429, { 'retry-after': '40' }), OR1: status(503, { 'retry-after': '40' }) };
     const router = new ProviderRouter(config());
     expect(await callsDuring(() => ask(router))).toEqual(['NV1', 'OR1']);
     expect(await callsDuring(() => ask(router))).toEqual([]);

@@ -15,7 +15,9 @@ export const TOTAL_TIMEOUT_MS = 15_000;
 export const ATTEMPT_TIMEOUT_MS = 7_000;
 export const MAX_ATTEMPTS = 4;
 export const PROVIDER_REQUESTS_PER_MINUTE = 15;
-const THROTTLED_WAIT_MS = 60_000;
+/** Free services are often busy for a few seconds. Doubles with each refusal in a row. */
+const FIRST_BUSY_WAIT_MS = 3_000;
+const LONGEST_BUSY_WAIT_MS = 60_000;
 const TRANSIENT_WAIT_MS = 30_000;
 const MIN_USEFUL_MS = 500;
 /** Models usually answer within three seconds, so a last try needs at least that long. */
@@ -34,8 +36,10 @@ interface Provider {
   slots: Slot[];
   /** When it may be tried again. Infinity means not until a restart. */
   restingUntil: number;
-  /** It rests only because it was slow or had a hiccup, and set no time to come back. */
-  isMerelySlow: boolean;
+  /** Why it rests. "Slow" also covers a hiccup, when it set no time to come back. */
+  reason: 'slow' | 'busy' | 'off' | null;
+  /** Refusals in a row for being busy. */
+  timesBusy: number;
   /** After a rest, one question tests the provider while others skip it. */
   probing: boolean;
 }
@@ -93,7 +97,7 @@ export class ProviderRouter {
         .map((apiKey, index) => ({ alias: `${alias}${index + 1}`, apiKey, rejected: false }))
         .filter((slot): slot is Slot => slot.apiKey !== undefined)
         .filter((slot, index, all) => all.findIndex((other) => other.apiKey === slot.apiKey) === index);
-      return { name, model, slots, restingUntil: 0, isMerelySlow: false, probing: false };
+      return { name, model, slots, restingUntil: 0, reason: null, timesBusy: 0, probing: false };
     });
   }
 
@@ -107,8 +111,14 @@ export class ProviderRouter {
     let unusable = 0;
 
     for (const { provider, isLastResort } of this.route()) {
-      if (isLastResort && deadline - Date.now() < LAST_RESORT_MS) break;
-      const isProbe = isLastResort ? false : this.claim(provider);
+      // Rounded up, because a timer that ends too early would find the provider still resting.
+      const rest = Math.max(0, Math.ceil(provider.restingUntil - Date.now()) + 1);
+      const wait = provider.reason === 'busy' ? rest : 0;
+      if (isLastResort) {
+        if (deadline - Date.now() - wait < LAST_RESORT_MS) continue;
+        await pause(wait, context.signal);
+      }
+      const isProbe = isLastResort && provider.reason === 'slow' ? false : this.claim(provider);
       if (isProbe === null) continue;
       try {
         const slots = provider.slots.filter((slot) => !slot.rejected);
@@ -136,7 +146,8 @@ export class ProviderRouter {
             continue;
           }
           // Another question may have been told to wait in the meantime, so only a probe ends a rest.
-          if (isProbe || isLastResort) provider.restingUntil = 0;
+          if (isProbe || isLastResort)
+            Object.assign(provider, { restingUntil: 0, reason: null, timesBusy: 0 });
           return { ...outcome, provider: provider.name, attempts };
         }
       } finally {
@@ -148,14 +159,16 @@ export class ProviderRouter {
   }
 
   /**
-   * Every provider in order, then any that is resting only because it was slow.
-   * Resting is meant to favour a healthy provider. When there is none, one slow
-   * reply must not switch the assistant off for everyone.
+   * Every provider in order. When none could answer, those that were slow get one
+   * more try, and those that were busy get two, each after a rest. Otherwise a few
+   * bad seconds would switch the assistant off for everyone.
    */
   private *route(): Generator<{ provider: Provider; isLastResort: boolean }> {
     for (const provider of this.providers) yield { provider, isLastResort: false };
-    for (const provider of this.providers) {
-      if (provider.isMerelySlow && Date.now() < provider.restingUntil) yield { provider, isLastResort: true };
+    for (const reason of ['slow', 'busy', 'busy']) {
+      for (const provider of this.providers) {
+        if (provider.reason === reason) yield { provider, isLastResort: true };
+      }
     }
   }
 
@@ -170,25 +183,26 @@ export class ProviderRouter {
 
   private recordFailure(provider: Provider, slot: Slot, { kind, retryAfterMs }: ProviderFailure): void {
     const rest = (ms: number) => (provider.restingUntil = Math.max(provider.restingUntil, Date.now() + ms));
-    if (kind !== 'credential') {
-      provider.isMerelySlow = (kind === 'timeout' || kind === 'transient') && retryAfterMs === null;
-    }
     switch (kind) {
       case 'credential':
         slot.rejected = true;
         return;
       case 'throttled':
+        provider.reason = 'busy';
         // A little randomness stops every waiting question from returning at once.
-        rest(retryAfterMs ?? THROTTLED_WAIT_MS * (1 + Math.random() / 4));
+        rest(retryAfterMs ?? busyWait(provider.timesBusy++) * (1 + Math.random() / 4));
         return;
       case 'timeout':
       case 'transient':
+        provider.reason = retryAfterMs === null ? 'slow' : 'busy';
         rest(retryAfterMs ?? TRANSIENT_WAIT_MS);
         return;
       case 'quota':
-        rest(retryAfterMs ?? Infinity);
+        provider.reason = 'off';
+        rest(retryAfterMs ?? untilMidnightUtc());
         return;
       case 'model':
+        provider.reason = 'off';
         rest(Infinity);
         return;
       case 'unusable':
@@ -257,4 +271,25 @@ export class ProviderRouter {
       clearTimeout(timer);
     }
   }
+}
+
+const busyWait = (timesBusy: number) => Math.min(LONGEST_BUSY_WAIT_MS, FIRST_BUSY_WAIT_MS * 2 ** timesBusy);
+
+/** Free daily allowances start again at midnight UTC. */
+const untilMidnightUtc = () => new Date().setUTCHours(24, 0, 0, 0) - Date.now();
+
+/** Waits, unless the user leaves first. */
+function pause(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const leave = () => {
+      clearTimeout(timer);
+      reject(new RequestCancelled());
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', leave);
+      resolve();
+    }, ms);
+    if (signal.aborted) leave();
+    else signal.addEventListener('abort', leave, { once: true });
+  });
 }

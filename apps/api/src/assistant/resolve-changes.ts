@@ -22,6 +22,7 @@ export type ClarifyReason =
   | 'negative_amount'
   | 'percent_of_zero'
   | 'no_loans'
+  | 'not_solvable'
   | 'not_allowed';
 
 export type ChangeNote =
@@ -118,147 +119,242 @@ export function resolveChanges(proposal: CalculateArguments, conversation: Conve
   }
 }
 
-function resolve(
-  proposal: CalculateArguments,
-  { question, previous, start: latest, screen = latest, shown = [] }: Conversation,
-): Resolution {
+function resolve(proposal: CalculateArguments, conversation: Conversation): Resolution {
+  const { start: latest, screen = latest, shown = [] } = conversation;
+  const texts = readTexts(conversation);
+  refuseUnusable(proposal, texts);
+  const asked = changesAsked(proposal, texts);
+
+  const notes: ChangeNote[] = [];
+  const isPaidOff = texts.past.length > 0 && !hasLoans(latest) && hasLoans(screen);
+  const start = withoutReplaced(texts, fieldsReplaced(proposal, asked, isPaidOff), latest, screen, notes);
+  const edit: Edit = { start, next: { ...start, enteredAs: { ...start.enteredAs } }, notes };
+
+  for (const change of asked.changes) applyChange(change, asked, texts, edit);
+  if (asked.clearsLoans) clearLoans(proposal, asked, texts, isPaidOff, edit);
+  else noteOtherLoanField(asked, edit);
+  changeApplicants(proposal, asked, edit);
+
+  const target = findTarget(proposal, texts);
+  const hasChanges = asked.changes.length > 0 || asked.clearsLoans || Boolean(proposal.applicant_type);
+  if (!hasChanges && asksForChange(proposal, asked, texts)) throw new NeedsAnswer('change_unclear');
+  accountForNumbers(asked, texts, hasChanges, shown, edit);
+
+  return {
+    ok: true,
+    inputs: checked(edit),
+    hasChanges,
+    keepsChange: listChanges(screen, start).length > 0,
+    notes,
+    target,
+  };
+}
+
+// ---- The steps, in the order they run
+
+/** Everything the user wrote that bears on this question. */
+interface Texts {
+  now: Source;
+  /** A question that still needed a detail. It is asked again together with the reply to it. */
+  pending: Source | null;
+  /** Both of those, newest first. */
+  sources: Source[];
+  /** Answered questions. They explain this one, but their changes were already made. */
+  past: Source[];
+}
+
+function readTexts({ question, previous }: Conversation): Texts {
   const now = new Source(question);
-  // A question that still needed a detail is asked again together with the reply to it.
   const pending = previous && !previous.answered ? new Source(previous.question) : null;
-  const sources = pending ? [now, pending] : [now];
-  // Answered questions explain this one, but their changes were already made.
   const past = [previous?.answered ? previous.question : null, previous?.earlier]
     .filter((text) => text != null)
     .map((text) => new Source(text));
-  if (now.mentions.some((mention) => mention.negative)) throw new NeedsAnswer('negative_amount');
-  if (proposal.left_out && sources.some((source) => source.quotes(proposal.left_out!))) {
-    throw new NeedsAnswer('part_unmatched', proposal.left_out);
-  }
+  return { now, pending, sources: pending ? [now, pending] : [now], past };
+}
 
-  const notes: ChangeNote[] = [];
+function refuseUnusable({ left_out }: CalculateArguments, { now, sources }: Texts): void {
+  if (now.mentions.some((mention) => mention.negative)) throw new NeedsAnswer('negative_amount');
+  if (left_out && sources.some((source) => source.quotes(left_out))) {
+    throw new NeedsAnswer('part_unmatched', left_out);
+  }
+}
+
+/** What the model proposed, without what is already done or covered by paying off the loans. */
+interface Asked {
+  changes: ProposedChange[];
+  fields: Set<InputField>;
+  /** Changes from an earlier question that the model sent again. */
+  repeated: ProposedChange[];
+  clearsLoans: boolean;
+}
+
+function changesAsked(proposal: CalculateArguments, { sources, past }: Texts): Asked {
+  const proposed = proposal.changes ?? [];
   // A loan with nothing owed has no repayments either, unless the question gives the new balance.
   const isCleared = ({ field, operation, value, quote }: ProposedChange) =>
     field === 'loanBalances' &&
     operation === 'set' &&
     value === 0 &&
     !sources.some((source) => source.inside(quote)?.some((mention) => !mention.isLoose));
-  const clearsLoans = proposal.pay_off_existing_loans || proposal.changes?.some(isCleared);
-  // Models may repeat a change from the last question. It is already in the starting details.
-  const isAlreadyMade = ({ quote }: ProposedChange) =>
-    !sources.some((source) => source.quotes(quote)) && past.some((source) => source.quotes(quote));
-  const repeated = (proposal.changes ?? []).filter(isAlreadyMade);
-  const changes = (proposal.changes ?? []).filter(
+  const clearsLoans = Boolean(proposal.pay_off_existing_loans) || proposed.some(isCleared);
+  const repeated = proposed.filter(
+    ({ quote }) =>
+      !sources.some((source) => source.quotes(quote)) && past.some((source) => source.quotes(quote)),
+  );
+  const changes = proposed.filter(
     (change) =>
       !repeated.includes(change) && !(clearsLoans && change.value === 0 && isLoanField(change.field)),
   );
-  const changed = new Set<InputField>(changes.map(({ field }) => field));
-  if (changed.size !== changes.length) throw new NeedsAnswer('change_unclear');
+  const fields = new Set<InputField>(changes.map(({ field }) => field));
+  if (fields.size !== changes.length) throw new NeedsAnswer('change_unclear');
+  return { changes, fields, repeated, clearsLoans };
+}
 
-  const isPaidOff = past.length > 0 && !hasLoans(latest) && hasLoans(screen);
-  const start = withoutReplaced(
-    sources.map(({ text }) => text).join(' '),
-    [
-      ...changed,
-      ...(clearsLoans && !isPaidOff ? (['repaymentsMonthly', 'loanBalances'] as const) : []),
-      ...(proposal.applicant_type ? (['applicantType'] as const) : []),
-    ],
-    latest,
-    screen,
-    notes,
-  );
-  const next: ScenarioInputs = { ...start };
-  const enteredAs = { ...start.enteredAs };
-  for (const change of changes) {
-    const { field, operation } = change;
-    const { mention, value, entered, isSettled } = findAmount(change, now, pending);
-    const current = new Decimal(start[field]);
-    if (isPercent(operation) && current.isZero()) throw new NeedsAnswer('percent_of_zero');
-    let amount = value;
-    if (entered && isPeriodField(field)) {
-      const counted = convertPeriod(entered, COUNTED_PER[field]);
-      notes.push({ type: 'converted', field, entered, counted });
-      amount = new Decimal(counted);
-      if (operation === 'set') enteredAs[field] = entered;
-    }
-    const result = apply(operation, amount, current);
-    // "Increase it to $5,000" when it is already $15,000 is a slip or a misreading.
-    if (operation === 'set' && mention?.meaning === 'target' && mention.direction && !isSettled) {
-      const wrongWay = mention.direction === 'up' ? result.lt(current) : result.gt(current);
-      if (wrongWay) throw new NeedsAnswer('to_or_by');
-    }
-    if (field === 'dependants' || field === 'termYears') next[field] = result.toNumber();
-    else next[field] = result.toFixed();
-  }
+const fieldsReplaced = (
+  { applicant_type }: CalculateArguments,
+  { fields, clearsLoans }: Asked,
+  isPaidOff: boolean,
+): InputField[] => [
+  ...fields,
+  ...(clearsLoans && !isPaidOff ? (['repaymentsMonthly', 'loanBalances'] as const) : []),
+  ...(applicant_type ? (['applicantType'] as const) : []),
+];
 
-  if (clearsLoans) {
-    const partOf = sources.some(({ text }) => PART_OF.test(text));
-    const isPart = PART_OF.test(question) || (partOf && !EVERY_LOAN.test(question));
-    if (isPart || changes.some(({ field }) => isLoanField(field))) throw new NeedsAnswer('part_of_loan');
-    if (!hasLoans(start) && !isPaidOff) throw new NeedsAnswer('no_loans');
-    next.repaymentsMonthly = '0';
-    next.loanBalances = '0';
-    now.mentions.filter(({ value }) => value.isZero()).forEach((mention) => now.used.add(mention));
-    const coversAll =
-      [...sources, ...past].some(({ text }) => /\b(?:loans|debts)\b/i.test(text)) ||
-      (proposal.changes?.filter(({ field }) => isLoanField(field)).length ?? 0) > 1;
-    if (!coversAll) notes.push({ type: 'only_loan' });
-  } else if (changed.has('loanBalances') !== changed.has('repaymentsMonthly')) {
-    if (changed.has('loanBalances')) notes.push({ type: 'repayments_unchanged' });
-    else if (Number(start.loanBalances) > 0) notes.push({ type: 'balances_unchanged' });
-  }
+/** The new details while they are being worked out. */
+interface Edit {
+  readonly start: ScenarioInputs;
+  readonly next: ScenarioInputs & { enteredAs: NonNullable<ScenarioInputs['enteredAs']> };
+  readonly notes: ChangeNote[];
+}
 
-  const applicants = proposal.applicant_type ?? start.applicantType;
-  if (applicants !== start.applicantType) {
-    next.applicantType = applicants;
-    const [net, gross] = [changed.has('netMonthly'), changed.has('grossAnnual')];
-    if (!net || !gross) {
-      notes.push({ type: net ? 'gross_unchanged' : gross ? 'net_unchanged' : 'income_unchanged' });
-    }
+function applyChange(
+  change: ProposedChange,
+  { fields }: Asked,
+  { now, pending }: Texts,
+  { start, next, notes }: Edit,
+): void {
+  const { field, operation } = change;
+  // "Both" answers "net or gross?", but only when the model then changes both.
+  const coversBothIncomes =
+    pending !== null && /\bboth\b/i.test(now.text) && fields.has('netMonthly') && fields.has('grossAnnual');
+  const { mention, value, entered, isSettled } = findAmount(change, now, pending, coversBothIncomes);
+  const current = new Decimal(start[field]);
+  if (isPercent(operation) && current.isZero()) throw new NeedsAnswer('percent_of_zero');
+  let amount = value;
+  if (entered && isPeriodField(field)) {
+    const counted = convertPeriod(entered, COUNTED_PER[field]);
+    notes.push({ type: 'converted', field, entered, counted });
+    amount = new Decimal(counted);
+    if (operation === 'set') next.enteredAs[field] = entered;
   }
+  const result = apply(operation, amount, current);
+  // "Increase it to $5,000" when it is already $15,000 is a slip or a misreading.
+  if (operation === 'set' && mention?.meaning === 'target' && mention.direction && !isSettled) {
+    const wrongWay = mention.direction === 'up' ? result.lt(current) : result.gt(current);
+    if (wrongWay) throw new NeedsAnswer('to_or_by');
+  }
+  if (field === 'dependants' || field === 'termYears') next[field] = result.toNumber();
+  else next[field] = result.toFixed();
+}
 
-  const target = findTarget(proposal, sources, past);
-  const hasChanges = changes.length > 0 || Boolean(clearsLoans) || Boolean(proposal.applicant_type);
-  // A what-if must never be answered with the unchanged figures.
-  // "And for Lender B?" changes nothing new, but "and without the cards?" does.
-  const isNew = fieldsNamed(question).some((field) => !repeated.some((change) => change.field === field));
-  const asksChange =
-    (proposal.question_type === 'test_change' && (past.length === 0 || isNew)) ||
-    (proposal.question_type !== 'work_backwards' &&
-      (SUPPOSES.test(question) || (past.length > 0 && isNew && SUPPOSES_MORE.test(question))));
-  if (!hasChanges && asksChange) {
-    throw new NeedsAnswer('change_unclear');
+/** Paying off a loan ends both its repayments and its balance. */
+function clearLoans(
+  proposal: CalculateArguments,
+  { fields }: Asked,
+  { now, sources, past }: Texts,
+  isPaidOff: boolean,
+  { start, next, notes }: Edit,
+): void {
+  const partOf = sources.some(({ text }) => PART_OF.test(text));
+  const isPart = PART_OF.test(now.text) || (partOf && !EVERY_LOAN.test(now.text));
+  if (isPart || fields.has('repaymentsMonthly') || fields.has('loanBalances')) {
+    throw new NeedsAnswer('part_of_loan');
   }
+  if (!hasLoans(start) && !isPaidOff) throw new NeedsAnswer('no_loans');
+  next.repaymentsMonthly = '0';
+  next.loanBalances = '0';
+  now.mentions.filter(({ value }) => value.isZero()).forEach((mention) => now.used.add(mention));
+  const coversAll =
+    [...sources, ...past].some(({ text }) => /\b(?:loans|debts)\b/i.test(text)) ||
+    (proposal.changes?.filter(({ field }) => isLoanField(field)).length ?? 0) > 1;
+  if (!coversAll) notes.push({ type: 'only_loan' });
+}
+
+/** A new balance says nothing about the repayments, or the other way round. */
+function noteOtherLoanField({ fields }: Asked, { start, notes }: Edit): void {
+  if (fields.has('loanBalances') === fields.has('repaymentsMonthly')) return;
+  if (fields.has('loanBalances')) notes.push({ type: 'repayments_unchanged' });
+  else if (Number(start.loanBalances) > 0) notes.push({ type: 'balances_unchanged' });
+}
+
+function changeApplicants(
+  { applicant_type: applicants }: CalculateArguments,
+  { fields }: Asked,
+  { start, next, notes }: Edit,
+): void {
+  if (!applicants || applicants === start.applicantType) return;
+  next.applicantType = applicants;
+  const [net, gross] = [fields.has('netMonthly'), fields.has('grossAnnual')];
+  if (net && gross) return;
+  notes.push({ type: net ? 'gross_unchanged' : gross ? 'net_unchanged' : 'income_unchanged' });
+}
+
+/**
+ * A what-if must never be answered with the unchanged figures. "And for Lender B?"
+ * changes nothing new, but "and without the cards?" does.
+ */
+function asksForChange(
+  { question_type: type }: CalculateArguments,
+  { repeated }: Asked,
+  { now: { text }, past }: Texts,
+): boolean {
+  const follows = past.length > 0;
+  const isNew = fieldsNamed(text).some((field) => !repeated.some((change) => change.field === field));
+  if (type === 'test_change' && (!follows || isNew)) return true;
+  if (type === 'work_backwards') return false;
+  return SUPPOSES.test(text) || (follows && isNew && SUPPOSES_MORE.test(text));
+}
+
+/** A number that nothing used is pointed out, or asked about when it looks like part of the question. */
+function accountForNumbers(
+  { clearsLoans }: Asked,
+  { now, pending }: Texts,
+  hasChanges: boolean,
+  shown: readonly string[],
+  { start, notes }: Edit,
+): void {
   // "Why is it $926,000?" repeats a figure. It does not ask to change one.
-  const asksWhy = !hasChanges && /^\s*(?:why|how come)\b/i.test(question);
+  const asksWhy = !hasChanges && /^\s*(?:why|how come)\b/i.test(now.text);
   const unused = asksWhy ? [] : now.unusedNumbers(start, shown);
   if (clearsLoans && unused.length > 0) throw new NeedsAnswer('part_of_loan');
   for (const mention of unused) {
     // A spare amount may be background. A spare "by $500" or "3 kids" is part of the question.
     if (!mention.isAmount || mention.meaning !== null) {
-      throw new NeedsAnswer('part_unmatched', question.slice(mention.start, mention.end).trim());
+      throw new NeedsAnswer('part_unmatched', now.wordsOf(mention));
     }
     notes.push({ type: 'number_unused', amount: mention.value.toFixed() });
   }
+  if (!pending) return;
   // The question that needed a detail may hold more than the reply was about.
   const replyHasNumbers = now.mentions.some((mention) => !mention.isLoose);
-  for (const mention of pending?.unusedNumbers(start, shown) ?? []) {
+  for (const mention of pending.unusedNumbers(start, shown)) {
     if (now.mentions.some(({ value }) => value.eq(mention.value))) continue;
-    const text = pending!.text.slice(mention.start, mention.end).trim();
-    if (!replyHasNumbers) throw new NeedsAnswer('part_unmatched', text);
-    notes.push({ type: 'part_unused', text });
+    if (!replyHasNumbers) throw new NeedsAnswer('part_unmatched', pending.wordsOf(mention));
+    notes.push({ type: 'part_unused', text: pending.wordsOf(mention) });
   }
-  if (Object.keys(enteredAs).length > 0) {
-    // A changed amount is no longer the one that was typed, so forget its pay period.
-    const kept = Object.entries(enteredAs).filter(([key, entered]) => {
-      const field = key as PeriodField;
-      return entered !== start.enteredAs?.[field] || next[field] === start[field];
-    });
-    next.enteredAs = Object.fromEntries(kept);
-  }
-  const valid = scenarioInputsSchema.safeParse(next);
+}
+
+/** The same check as the form, so a question cannot reach details the form would refuse. */
+function checked({ start, next: { enteredAs, ...next } }: Edit): ScenarioInputs {
+  // A changed amount is no longer the one that was typed, so forget its pay period.
+  const kept = Object.entries(enteredAs).filter(([key, entered]) => {
+    const field = key as PeriodField;
+    return entered !== start.enteredAs?.[field] || next[field] === start[field];
+  });
+  const details = Object.keys(enteredAs).length > 0 ? { ...next, enteredAs: Object.fromEntries(kept) } : next;
+  const valid = scenarioInputsSchema.safeParse(details);
   if (!valid.success) throw new NeedsAnswer('not_allowed', fieldErrors(valid.error)[0]?.message);
-  const keepsChange = listChanges(screen, start).length > 0;
-  return { ok: true, inputs: valid.data, hasChanges, keepsChange, notes, target };
+  return valid.data;
 }
 
 /**
@@ -266,12 +362,13 @@ function resolve(
  * change, unless the words ask for it on top. "Instead" replaces them all.
  */
 function withoutReplaced(
-  text: string,
+  { sources }: Texts,
   fields: readonly InputField[],
   latest: ScenarioInputs,
   screen: ScenarioInputs,
   notes: ChangeNote[],
 ): ScenarioInputs {
+  const text = sources.map((source) => source.text).join(' ');
   const made = listChanges(screen, latest).map(({ field }) => field);
   const again = made.filter((field) => fields.includes(field));
   const isInstead = INSTEAD.test(text);
@@ -320,6 +417,10 @@ class Source {
     });
   }
 
+  wordsOf({ start, end }: NumberMention): string {
+    return this.text.slice(start, end).trim();
+  }
+
   quotes(quote: string): boolean {
     return this.positions(quote).length > 0;
   }
@@ -331,15 +432,17 @@ class Source {
     return this.mentions.filter(({ start, end }) => spans.some(([from, to]) => start < to && end > from));
   }
 
+  /** Models may write "net ... rose 10%" for words that are apart. They must keep their order, in one sentence. */
   private positions(quote: string): [from: number, to: number][] {
-    const words = quote
-      .toLowerCase()
-      .replaceAll('\u2019', "'")
-      .match(/[^\s"\u201c\u201d]+/g);
-    if (!words) return [];
-    const pattern = words.map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+');
-    const text = this.text.toLowerCase().replaceAll('\u2019', "'");
-    return [...text.matchAll(new RegExp(pattern, 'g'))].map((match) => [
+    const plain = (text: string) => text.toLowerCase().replaceAll('\u2019', "'");
+    const parts = plain(quote)
+      .split(/\.{2,}|\u2026/)
+      .map((part) => part.match(/[^\s"\u201c\u201d]+/g) ?? [])
+      .filter((words) => words.length > 0)
+      .map((words) => words.map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+'));
+    if (parts.length === 0) return [];
+    const pattern = new RegExp(parts.join('[^.?!]{1,60}?'), 'g');
+    return [...plain(this.text).matchAll(pattern)].map((match) => [
       match.index,
       match.index + match[0].length,
     ]);
@@ -367,6 +470,7 @@ function findAmount(
   { field, operation, value, quote }: ProposedChange,
   now: Source,
   pending: Source | null,
+  coversBothIncomes: boolean,
 ): Amount {
   const sources = pending ? [now, pending] : [now];
   const source = sources.find((one) => one.quotes(quote));
@@ -376,7 +480,8 @@ function findAmount(
   // Net income sets one limit and gross income the other, so a guess could be badly wrong.
   if (
     (field === 'netMonthly' || field === 'grossAnnual') &&
-    !sources.some(({ text }) => FIELD_WORDS[field].test(text))
+    !sources.some(({ text }) => FIELD_WORDS[field].test(text)) &&
+    !coversBothIncomes
   ) {
     throw new NeedsAnswer('income_type_unclear');
   }
@@ -420,6 +525,9 @@ function findAmount(
   });
   if (!mention) throw new NeedsAnswer('to_or_by');
   if (mention.negative) throw new NeedsAnswer('negative_amount');
+  // One amount for net and gross. A percentage suits both, but "$1,000" is monthly for one and yearly for the other.
+  const isShared = (field === 'netMonthly' || field === 'grossAnnual') && source.used.has(mention);
+  if (isShared && !mention.percent && !mention.period) throw new NeedsAnswer('period_unclear');
   source.used.add(mention);
 
   if (inYears(mention)) {
@@ -436,7 +544,7 @@ function findAmount(
 }
 
 /** The hoped-for loan has to be a number the user wrote. */
-function findTarget(proposal: CalculateArguments, sources: Source[], past: Source[]): Decimal | null {
+function findTarget(proposal: CalculateArguments, { sources, past }: Texts): Decimal | null {
   const { target_loan: proposed, question_type: type } = proposal;
   // "And $900,000?" names a new loan, so an earlier one must not stand in for it.
   const hasOwnAmount = sources.some(({ mentions, used }) =>

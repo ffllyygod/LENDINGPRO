@@ -135,9 +135,7 @@ export function AskPanel({ calculation, outdated, busy, onUse, onRulesChanged }:
                     />
                   )}
                   {entry.error && <p className="mt-2 border-l-4 border-danger pl-3">{entry.error}</p>}
-                  {!entry.answer && !entry.error && (
-                    <p className="mt-2 text-muted motion-safe:animate-pulse">Running the calculator…</p>
-                  )}
+                  {!entry.answer && !entry.error && <Waiting />}
                 </li>
                 {!sameResults(entry.basis, nextBasis) && (
                   <li className="bg-amber-wash px-3 py-2 text-sm text-amber">
@@ -186,6 +184,20 @@ export function AskPanel({ calculation, outdated, busy, onUse, onRulesChanged }:
         </p>
       </form>
     </section>
+  );
+}
+
+/** Free AI services are often busy for a few seconds, and the API then waits and tries again. */
+function Waiting() {
+  const [isSlow, setIsSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setIsSlow(true), 4_000);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <p className="mt-2 text-muted motion-safe:animate-pulse">
+      {isSlow ? 'The free AI service is busy. Still trying…' : 'Running the calculator…'}
+    </p>
   );
 }
 

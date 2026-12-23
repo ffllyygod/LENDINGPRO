@@ -87,7 +87,18 @@ const DIFFERENCE_AFTER =
 const NEW_DEBT =
   /\b(?:another|new|extra|additional|second)\b[^.?!]{0,30}?\b(?:cards?|loans?)\b(?!\s+(?:limits?|balances?|repay\w*|payments?|terms?))/i;
 
-const CLAUSE_BREAK = /[,;:?!.]\s|\s(?:and|but|then|while|as well as)\s/gi;
+const INCOME_KIND = String.raw`(?:net|gross|take[\s-]?home|after[\s-]tax|before[\s-]tax|pre-?tax)`;
+const WORDS_WITHOUT_AND = String.raw`(?:(?!and\b)[a-z-]+\s)`;
+/** "Net and gross rose 10%" and "rent and expenses both rose 10%" give one amount to two details. */
+const SHARED_AND = [
+  String.raw`(?<=\b${INCOME_KIND}(?:\s(?:income|pay|salary|earnings))?)\sand\s(?=(?:(?:the|their)\s)?${INCOME_KIND}\b)`,
+  String.raw`\sand\s(?=${WORDS_WITHOUT_AND}{1,3}both\b)`,
+  String.raw`(?<=\bboth\s${WORDS_WITHOUT_AND}{0,2}[a-z-]+)\sand\s`,
+].join('|');
+const CLAUSE_BREAK = new RegExp(
+  String.raw`[,;:?!.]\s|(?!${SHARED_AND})\s(?:and|but|then|while|as well as)\s`,
+  'gi',
+);
 /** How far to look for "a month" after a number: to the next number or the next thought. */
 const PERIOD_WINDOW_END =
   /[,;:?!.](?:\s|$)|\s(?:and|but|then|while|how|what|would|could|will|can|does|do)\s|\$?\d+\b(?!\s+(?:days|weeks|months|years))/i;
@@ -229,7 +240,7 @@ export function hideLenderNames(question: string, names: readonly string[]): str
 
 /** A second check for advice, in case the model misses it. */
 const ADVICE =
-  /\b(?:should|ought)\b(?!\s+lender).{0,60}\b(?:buy|purchase|invest|take|choose|pick|go|apply|sign|refinance|sell|borrow)\b|\b(?:recommend|advise|your advice|good (?:idea|choice|investment|time)|worth (?:it|buying)|best (?:lender|loan|option) for)\b/i;
+  /\b(?:should|ought)\b(?!\s+lender)(?:(?!,\s*how\b).){0,60}\b(?:buy|purchase|invest|take|choose|pick|go|apply|sign|refinance|sell|borrow)\b|\b(?:recommend|advise|your advice|good (?:idea|choice|investment|time)|worth (?:it|buying)|best (?:lender|loan|option) for)\b/i;
 const TERMS: readonly [RegExp, Topic][] = [
   [/\bDTI\b|\bdebt[\s-]to[\s-]income\b/i, 'debt_to_income'],
   [/\b(?:assessment|test) rate\b|\bbuffer\b/i, 'interest_rate'],
@@ -239,11 +250,39 @@ const TERMS: readonly [RegExp, Topic][] = [
 export const termIn = (question: string): Topic | undefined =>
   TERMS.find(([words]) => words.test(question))?.[1];
 
+/** "What should their income be to borrow $1 million?" asks for a figure, not for advice. */
+const SHOULD_BE_TO_BORROW =
+  /\bwhat\b[^,.?!]{0,40}\bshould\b(?![^,.?!]*\b(?:buy|purchase|invest|choose|pick)\b)[^,.?!]{0,40}\b(?:be|earn|have|make)\b[^,.?!]{0,20}\bto\s+(?:borrow|get|reach)\b/i;
+/** So does "How much should they borrow at most?", but not "…to buy this house". */
+const HOW_MUCH_SHOULD =
+  /^\s*how (?:much|many)(?:\s+more)?\s+should\b(?![^,.?!]*\b(?:buy|purchase|invest)\b)[^,.?!]*/i;
+
 export const asksForAdvice = (question: string) =>
-  // "How much should they borrow at most?" asks for a figure. "…to buy this house" asks for advice.
-  ADVICE.test(
-    question.replace(
-      /^\s*how (?:much|many)(?:\s+more)?\s+should\b(?![^,.?!]*\b(?:buy|purchase|invest)\b)[^,.?!]*/i,
-      '',
+  ADVICE.test(question.replace(HOW_MUCH_SHOULD, '').replace(SHOULD_BE_TO_BORROW, ''));
+
+/** A result other than the loan amount. */
+export type AskedFigure = 'repayment' | 'budget';
+/** Stops at "if", so that "what if repayments rose?" is read as a change and not as the figure wanted. */
+const ASKS_FOR = String.raw`\b(?:how|what|would|does|do|will|could)\b(?:(?!\bif\b)[^.?!,])*`;
+const FIGURES: readonly [RegExp, AskedFigure][] = [
+  [new RegExp(String.raw`${ASKS_FOR}\brepayments?\b`, 'i'), 'repayment'],
+  [
+    new RegExp(
+      String.raw`${ASKS_FOR}\b(?:surplus|monthly budget|left (?:over )?(?:each|every|a|per) month)\b`,
+      'i',
     ),
+    'budget',
+  ],
+];
+/** The figure a what-if wants to see, when it is not the loan amount. */
+export const figureAskedFor = (question: string): AskedFigure | null =>
+  FIGURES.find(([words]) => words.test(question))?.[1] ?? null;
+
+export const asksAboutDeposit = (question: string) =>
+  /\b(?:deposits?|down[\s-]?payments?|LVR|loan[\s-]to[\s-]value)\b/i.test(question);
+
+/** A whole question, and not a reply such as "take-home" to one that still needed a detail. */
+export const isCompleteQuestion = (question: string) =>
+  /^\s*(?:why|what|which|how|who|when|can|could|would|will|is|are|do|does|show|explain|compare|tell)\b.*\s/i.test(
+    question,
   );

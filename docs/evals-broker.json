@@ -441,5 +441,119 @@
         "cardLimits": null
       }
     }
+  },
+  {
+    "id": "B24",
+    "caseId": 2,
+    "question": "What should their income be to borrow $1 million?",
+    "kind": "target",
+    "patch": {},
+    "targets": {
+      "A": {
+        "netMonthly": 12792,
+        "grossAnnual": 170834
+      },
+      "B": {
+        "netMonthly": 13388,
+        "grossAnnual": 146429
+      },
+      "C": {
+        "netMonthly": 12056,
+        "grossAnnual": 170834
+      }
+    }
+  },
+  {
+    "id": "B25",
+    "caseId": 2,
+    "question": "How much would the monthly repayment with Lender B change if the loan term was 25 years?",
+    "kind": "what_if",
+    "patch": {
+      "termYears": "25"
+    },
+    "rows": {
+      "A": [
+        935000,
+        "dti",
+        0
+      ],
+      "B": [
+        887000,
+        "servicing",
+        -39000
+      ],
+      "C": [
+        935000,
+        "dti",
+        0
+      ]
+    },
+    "says": [
+      "from $5,486.52 to $5,655.46 a month"
+    ]
+  },
+  {
+    "id": "B26",
+    "caseId": 2,
+    "question": "What if net and gross income both rose 10%?",
+    "kind": "what_if",
+    "patch": {
+      "netMonthly": "14080",
+      "grossAnnual": "176000"
+    },
+    "rows": {
+      "A": [
+        1031000,
+        "dti",
+        96000
+      ],
+      "B": [
+        1086000,
+        "servicing",
+        160000
+      ],
+      "C": [
+        1031000,
+        "dti",
+        96000
+      ]
+    }
+  },
+  {
+    "id": "B27",
+    "caseId": 2,
+    "question": "They have a $200,000 deposit. Can they buy a $1.1 million house?",
+    "kind": "decline",
+    "says": [
+      "deposit"
+    ]
+  },
+  {
+    "id": "B28",
+    "caseId": 2,
+    "after": "What if their pay rises by 10%?",
+    "question": "Both",
+    "kind": "what_if",
+    "patch": {
+      "netMonthly": "14080",
+      "grossAnnual": "176000"
+    },
+    "rows": {
+      "A": [
+        1031000,
+        "dti",
+        96000
+      ],
+      "B": [
+        1086000,
+        "servicing",
+        160000
+      ],
+      "C": [
+        1031000,
+        "dti",
+        96000
+      ]
+    }
   }
 ]

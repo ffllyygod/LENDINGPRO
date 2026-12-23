@@ -31,17 +31,24 @@ const isApiError = (body: unknown): body is ApiError =>
 
 // The free host can take about a minute to wake, so requests wait longer than usual.
 const TIMEOUT_MS = 90_000;
+/** While it wakes, the host may also answer for the API with one of these. */
+const HOST_ERRORS = [502, 503, 504];
+const RETRY_EVERY_MS = 3_000;
 
 interface Options {
   cancel?: AbortSignal;
   password?: string;
+  /** Asks again while the host is waking the API. Only for requests that change nothing. */
+  waitForServer?: boolean;
 }
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function call<T>(
   method: string,
   path: string,
   body?: unknown,
-  { cancel, password }: Options = {},
+  { cancel, password, waitForServer = false }: Options = {},
 ): Promise<T> {
   // Browsers refuse to send other characters in a header, and no password has them.
   if (password !== undefined && !/^[\x20-\x7e]*$/.test(password)) {
@@ -55,19 +62,27 @@ async function call<T>(
   const timer = setTimeout(stop, TIMEOUT_MS);
   if (cancel?.aborted) stop();
   cancel?.addEventListener('abort', stop);
+  const giveUpAt = Date.now() + TIMEOUT_MS;
   try {
-    response = await fetch(`/api/${path}`, {
-      method,
-      signal: controller.signal,
-      ...(body !== undefined && {
-        headers: {
-          'Content-Type': 'application/json',
-          ...(password !== undefined && { 'X-Admin-Password': password }),
-        },
-        body: JSON.stringify(body),
-      }),
-    });
-    payload = await response.json();
+    for (;;) {
+      response = await fetch(`/api/${path}`, {
+        method,
+        signal: controller.signal,
+        ...(body !== undefined && {
+          headers: {
+            'Content-Type': 'application/json',
+            ...(password !== undefined && { 'X-Admin-Password': password }),
+          },
+          body: JSON.stringify(body),
+        }),
+      });
+      // The host answers with a page of its own, which is not JSON.
+      payload = await response.json().catch(() => null);
+      controller.signal.throwIfAborted();
+      const isWaking = HOST_ERRORS.includes(response.status) && !isApiError(payload);
+      if (!waitForServer || !isWaking || Date.now() + RETRY_EVERY_MS > giveUpAt) break;
+      await wait(RETRY_EVERY_MS);
+    }
   } catch {
     throw new ApiFailure(
       'unreachable',
@@ -77,13 +92,13 @@ async function call<T>(
     clearTimeout(timer);
     cancel?.removeEventListener('abort', stop);
   }
-  if (response.ok) return payload as T;
+  if (response.ok && payload !== null) return payload as T;
   if (isApiError(payload)) throw new ApiFailure(payload.code, payload.message, payload.fields);
   throw new ApiFailure('unreachable', 'The calculator is not responding. Try again in a moment.');
 }
 
 export const api = {
-  lenderRules: () => call<LenderRules>('GET', 'lenders'),
+  lenderRules: () => call<LenderRules>('GET', 'lenders', undefined, { waitForServer: true }),
   unlockLenders: (password: string) => call<LenderRules>('POST', 'lenders/unlock', {}, { password }),
   describeLender: (description: string, password: string) =>
     call<LenderDraft>('POST', 'lenders/draft', { description }, { password }),
@@ -96,9 +111,10 @@ export const api = {
   lenderHistory: () => call<LenderChange[]>('GET', 'lenders/history'),
   undoLenderChange: (id: number, rulesVersion: string, password: string) =>
     call<LenderRules>('POST', `lenders/history/${id}/undo`, { rulesVersion }, { password }),
-  health: () => call<{ status: string }>('GET', 'health'),
-  calculate: (inputs: unknown) => call<CalculationResponse>('POST', 'calculations', inputs),
-  listScenarios: () => call<ScenarioSummary[]>('GET', 'scenarios'),
+  health: () => call<{ status: string }>('GET', 'health', undefined, { waitForServer: true }),
+  calculate: (inputs: unknown) =>
+    call<CalculationResponse>('POST', 'calculations', inputs, { waitForServer: true }),
+  listScenarios: () => call<ScenarioSummary[]>('GET', 'scenarios', undefined, { waitForServer: true }),
   openScenario: (id: string) => call<SavedScenario>('GET', `scenarios/${id}`),
   compareScenarios: (first: string, second: string) =>
     call<ScenarioComparison>('GET', `scenarios/compare?first=${first}&second=${second}`),
