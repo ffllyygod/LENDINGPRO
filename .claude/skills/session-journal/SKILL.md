@@ -10,8 +10,9 @@ Read the latest entry in docs/journal. Inspect the actual diff and checks. If Gi
 - Changes and paths. Explain what was simplified.
 - Decision, rejected alternative and trade-off.
 - Proof. Commands or manual steps, actual result and untested areas.
-- Developer learning. Explain one mechanism in plain English and give a live extension or debugging exercise.
-- AI learning. Name a concrete instruction, failed assumption or invariant for the next agent.
+- What this taught. Explain one mechanism in plain English. Add a question worth asking with its answer, and one small thing to try.
+- This is a log for tracking work and learning from it. Leave out advice on presenting the project.
+- For the next AI. Name a concrete instruction, failed assumption or invariant for the next agent.
 - AI use. Which tool proposed what, what was kept, revised or discarded, and what the human verified. Distinguish pending review.
 - Risks and next smallest action, including a reproduction step for blockers.
 

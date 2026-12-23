@@ -10,7 +10,9 @@
 
 **Proof** — The workflow passes actionlint. The Vercel production build ran locally with the live API address. The full browser suite passes locally. Not tested when this was written: the deploy job itself, which runs only on `main`.
 
-**Developer learning** — `next build` writes rewrite addresses into its output, so `API_INTERNAL_URL` matters at build time, not at start. Exercise: explain what the smoke test catches that the health check cannot. Hint: `APP_ORIGIN`.
+**What this taught** — `next build` writes rewrite addresses into its output, so `API_INTERNAL_URL` matters at build time, not at start.
+
+**To try** — Find what the smoke test catches that the health check cannot. Start at `APP_ORIGIN`.
 
 **AI learning** — Vercel's CLI stores new variables as sensitive, and `vercel pull` then returns `[SENSITIVE]`, which broke the build. The API address is public, so it was added with `--no-sensitive`. Running `vercel build` locally also replaces `apps/web/.next` with one that points at the live API. Rebuild before running local tests. `lendingpro.vercel.app` is not this project; ours is `lendingpro-snowy.vercel.app`.
 

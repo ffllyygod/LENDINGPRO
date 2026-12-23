@@ -12,14 +12,14 @@
 
 **Decision** — The evaluation table shows every run, including the two that scored 25/26. The final 26/26 alone would mislead, because the code was changed after seeing the earlier misses.
 
-## For you to learn
+## What this taught
 
-The README speaks in your voice. Read the sections on AI tools and decisions closely, and change anything that is not how you would explain it. Reviewers will ask about those lines.
+A working folder hides its own history. A setting added days ago is easy to leave out of the instructions. Only a fresh clone shows what the next person will meet.
 
-**Quick question to rehearse** — "Which evaluation result should I trust?" Answer: the first 25/26 on held-out questions. After that, the questions had influenced the code.
+**Question** — Which evaluation result can be trusted? The first 25/26 on held-out questions. After that, the questions had influenced the code.
 
 **For the next AI** — Run the fresh clone test again if setup steps, ports or environment variables change. A working folder can hide a missing file or setting.
 
 **AI use** — Claude Code wrote the README and this entry, and ran the test. The owner's review is pending.
 
-**Next** — Final code and security review, then the release check and the video script.
+**Next** — Final code and security review, then the release check.

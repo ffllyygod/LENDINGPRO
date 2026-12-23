@@ -21,12 +21,12 @@
 
 **Not checked** — Descriptions in other languages, a real phone, Safari and Firefox.
 
-## For you to learn
+## What this taught
 
 The AI turns loose text into a structure. It is good at that and bad at being trusted. So the server treats its reply like any other user input: check it, and show where it came from.
 
-**Quick question to rehearse** — "Could someone trick the AI into changing a lender?" No. The route needs the password, returns a form and cannot write to the database.
+**Question** — Could someone trick the AI into changing a lender? No. The route needs the password, returns a form and cannot write to the database.
 
-**Left for the owner** — Add and remove a test lender on your own machine, not on the live site, because the release check expects the original rules.
+**To try** — Add and remove a test lender on a local copy, not on the live site, because the release check expects the original rules.
 
 **For the next AI** — `lender-draft.ts` has no database or AI code, so test new rules there first. The chat and this route share one `ProviderRouter`, and so one rate limit.

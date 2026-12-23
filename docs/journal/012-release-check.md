@@ -23,12 +23,12 @@
 
 **Known issue** — `npm audit` reports four high-severity issues, all in Prisma's command-line tool. The API does not load it.
 
-## For you to learn
+## What this taught
 
 A setting can break a release as easily as code can. The API checks its settings when it starts and refuses to run with a bad one. Render then keeps the old version online, so visitors saw no outage. The cost was a release that waited 15 minutes and did not say why.
 
-**Quick question to rehearse** — "How would you make that failure clearer?" One answer: check the settings before the release starts, or start with editing switched off and log a warning.
+**Question** — How could that failure be clearer? Check the settings before the release starts, or start with editing switched off and log a warning.
 
 **AI use** — Claude Code ran these checks and wrote this entry. The owner's review of the code is pending.
 
-**Left for the owner** — Confirm the deadline (48 or 72 hours), invite the named reviewers, record the video and submit the form.
+**Next** — Hand over: confirm the deadline, share access and submit.

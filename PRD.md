@@ -32,13 +32,14 @@ Follow the [original workspace brief](docs/workspace.md) for layout, responsive 
 
 At 360px keep all three maxima visible together in a compact summary (one row per lender with short labels). Stack details and chat below. Long currency strings may wrap or use a labelled scroll region for detail only. No page overflow. Check 200% zoom, keyboard order, contrast, screen-reader table headers, polite status updates, reduced motion and focus return on closing panels. Never encode status only by colour.
 
-## Selection strategy
+## Priorities
 
-Correctness 25%, engineering 25%, AI 20%, shipping 15%, UX and communication 15%. Optimise for the reviewer who changes a value and challenges the explanation.
+Correct amounts first, then a clear reason for each amount, then extras. The app should hold up when someone changes a value and questions the explanation.
 
-- **First differentiator** — Case 2 card-limit experiment. A and C gain monthly surplus but zero additional capacity. B gains $47,000 and becomes the leader. Show the before/after constraints and why unchanged results matter. This reuses required data.
+- **First** — Case 2 card-limit experiment. A and C gain monthly surplus but zero additional capacity. B gains $47,000 and becomes the leader. Show the before/after constraints and why unchanged results matter. This reuses required data.
 - **Second** — An evidence link from each assistant response opens the same breakdown used in the comparison. Preserve original rule values on reopen. A stale answer must never attach to new inputs.
-- **Stretch order** — Runnable ten-case evaluation, safe per-call metrics, then print-friendly PDF if time. Defer lender administration unless access control, validation and snapshot tests are already solved. All four are optional in the brief.
+- **Optional goals in the brief** — Runnable evaluation, per-call metrics, PDF and lender administration. All four are built.
+- **Added beyond the brief** — Pay periods, a lender described in plain English, working backwards from a target loan, follow-up questions, undo for lender rules, and comparing two saved scenarios.
 - **Exclude** — Loan application workflow, bank integrations, tax estimates, document ingestion, vector search, autonomous recommendations and real client onboarding. No proprietary branding or recreated Quickli screens.
 
 A release is ready only after the [delivery checklist](docs/delivery.md) is run. Report omissions honestly.

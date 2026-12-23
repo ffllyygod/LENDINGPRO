@@ -24,12 +24,10 @@
 
 **Not checked** — Safari, Firefox, a real phone and a screen reader. The model evaluations were not run again, because the prompt and tools did not change.
 
-## For you to learn
+## What this taught
 
 Validation and conversion are separate steps. The converter runs first and leaves a bad amount alone, so the existing rules report it on the right field in the same words. Without that, "-5 a week" would need its own set of error messages.
 
-**Quick question to rehearse** — "Why not convert in the browser?" There would be two places that do sums, and they could disagree. The tests of the API would no longer cover what the user sees.
-
-**Left for the owner** — Say why you wanted pay periods and the new colours, in your own words. Practise the video again, because the screens look different now.
+**Question** — Why not convert in the browser? There would be two places that do sums, and they could disagree. The tests of the API would no longer cover what the user sees.
 
 **For the next AI** — `enteredAs` always wins over the matching amount. Code that changes one of those five amounts must also remove its `enteredAs` entry, as `resolve-changes.ts` does.
