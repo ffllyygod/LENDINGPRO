@@ -1,0 +1,13 @@
+{
+  "set": "review",
+  "date": "2026-12-23T14:54:21.643Z",
+  "promptVersion": "ask-4",
+  "models": [
+    "NVIDIA private/nvidia/nemotron-3.5-super-120b-a12b"
+  ],
+  "passed": 24,
+  "total": 24,
+  "medianMs": 1422,
+  "slowestMs": 2267,
+  "failures": []
+}
