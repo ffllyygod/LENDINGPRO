@@ -18,6 +18,7 @@ This describes the code as built. The first plan is in this file's Git history.
 |---|---|
 | "What if card limits dropped to $5,000?" | Recalculates and shows each lender's change. The scenario changes only if the user presses **Use these details** |
 | "And for Lender B?" | Continues from the last question. The API returns what the next question may continue from, and the page sends it back. No chat is stored |
+| "What if cards dropped to $5,000?", asked after another what-if | Starts again from the details on screen and says so. A complete question continues from the last one only if its words point back, such as "and", "as well" or "it" |
 | "And if it rose by $800 instead?" | A new amount for the same detail replaces the earlier one. It is added only if the words say so, such as "another" or "on top". The answer says what was kept or replaced |
 | "Take-home" or "both", after being asked net or gross | Uses the amounts from the question that was waiting. Anything else in that question is used, asked about or pointed out |
 | "What must they earn to borrow $1 million?", "How low must card limits be to borrow $950,000?" | `work-backwards.ts` tries whole-dollar amounts in the real calculator, halving the range each time. It can solve for net and gross income, rent, living expenses and card limits |
@@ -44,7 +45,7 @@ Weekly, fortnightly and yearly amounts are converted as in the form, and the ans
 |---|---|
 | [evals-held-out.json](evals-held-out.json) | 26 questions written before the prompt was tuned |
 | [evals-review.json](evals-review.json) | 24 questions that two reviews found answered badly |
-| [evals-broker.json](evals-broker.json) | 28 follow-ups, target loans and everyday wordings |
+| [evals-broker.json](evals-broker.json) | 29 follow-ups, target loans and everyday wordings |
 
 Expected amounts come from [reference.csv](reference.csv) and a separate Python calculator. The score checks the type of answer, the changes and every amount, not the wording. An unavailable provider counts as a failure. After any change to the prompt or tools, raise `PROMPT_VERSION` and run every set again.
 
