@@ -74,3 +74,11 @@ export const saveLenderSchema = z
   }));
 
 export const removeLenderSchema = z.strictObject({ rulesVersion: rulesVersionSchema });
+
+export const describeLenderSchema = z.strictObject({
+  description: z
+    .string({ error: 'Describe the lender' })
+    .trim()
+    .min(1, 'Describe the lender')
+    .max(1_500, 'Keep the description under 1,500 characters'),
+});

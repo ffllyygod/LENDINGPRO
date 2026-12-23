@@ -10,6 +10,7 @@ import {
   RequestCancelled,
   RequestRefused,
 } from './provider-router.ts';
+import { toolDefinitions } from './tools.ts';
 
 const ALL_KEYS = {
   OPENROUTER_API_KEY_1: 'secret-or-1',
@@ -71,7 +72,8 @@ const ask = (router: ProviderRouter, signal = new AbortController().signal) =>
     {
       system: 'system',
       question: 'PRIVATE QUESTION',
-      tools: [],
+      tools: toolDefinitions(['Lender A']),
+      promptVersion: 'test',
       isUsable: (reply) => reply.toolCalls[0]?.arguments !== 'nonsense',
     },
     { requestId: 'r1', signal },

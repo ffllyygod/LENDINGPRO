@@ -9,7 +9,6 @@ import {
   type ProviderRequest,
 } from './provider-client.ts';
 import { RateLimit } from '../common/rate-limit.ts';
-import { CALCULATE, PROMPT_VERSION, RESPOND } from './tools.ts';
 
 /** One budget for a question, however many providers it takes. */
 export const TOTAL_TIMEOUT_MS = 15_000;
@@ -21,7 +20,6 @@ const TRANSIENT_WAIT_MS = 30_000;
 const MIN_USEFUL_MS = 500;
 /** Models usually answer within three seconds, so a last try needs at least that long. */
 const LAST_RESORT_MS = 3_000;
-const KNOWN_TOOLS: readonly string[] = [CALCULATE, RESPOND];
 
 interface Slot {
   /** Used in logs instead of anything derived from the key. */
@@ -53,7 +51,9 @@ export class RequestRefused extends Error {}
 export class NoUsableReply extends Error {}
 export class RequestCancelled extends Error {}
 
-export interface RoutedRequest extends Pick<ProviderRequest, 'system' | 'question' | 'tools'> {
+export interface RoutedRequest extends Pick<ProviderRequest, 'system' | 'question' | 'tools' | 'maxTokens'> {
+  /** Logged with every call. */
+  promptVersion: string;
   /** Checks the tool call. A reply that fails is asked for once more, then sent to the next provider. */
   isUsable: (reply: ProviderReply) => boolean;
 }
@@ -200,12 +200,13 @@ export class ProviderRouter {
   private async attempt(
     provider: Provider,
     slot: Slot,
-    { isUsable, ...request }: RoutedRequest,
+    { isUsable, promptVersion, ...request }: RoutedRequest,
     { requestId, signal }: { requestId: string; signal: AbortSignal },
     attempt: number,
     timeLeft: number,
   ): Promise<ProviderReply | ProviderFailure> {
     const startedAt = Date.now();
+    const knownTools = request.tools.map((tool) => tool.function.name);
     const timeout = new AbortController();
     const timer = setTimeout(() => timeout.abort(), Math.min(ATTEMPT_TIMEOUT_MS, timeLeft));
     const log = (outcome: 'ok' | 'cancelled' | FailureKind, reply?: ProviderReply, status?: number | null) =>
@@ -215,7 +216,7 @@ export class ProviderRouter {
         JSON.stringify({
           event: 'ai_call',
           request_id: requestId,
-          prompt_version: PROMPT_VERSION,
+          prompt_version: promptVersion,
           'gen_ai.provider.name': provider.name,
           'gen_ai.request.model': provider.model,
           'gen_ai.response.model': reply?.model ?? null,
@@ -223,7 +224,7 @@ export class ProviderRouter {
           'gen_ai.usage.output_tokens': reply?.outputTokens ?? null,
           // A name the model made up could contain anything, so it is not copied.
           tools_called:
-            reply?.toolCalls.map(({ name }) => (KNOWN_TOOLS.includes(name) ? name : 'unknown')) ?? [],
+            reply?.toolCalls.map(({ name }) => (knownTools.includes(name) ? name : 'unknown')) ?? [],
           cost_usd: reply ? (reply.costUsd ?? 0) : null,
           price_basis: 'free tier',
           key_slot: slot.alias,
