@@ -1,0 +1,170 @@
+import 'dotenv/config';
+import 'reflect-metadata';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { NestFactory } from '@nestjs/core';
+import { Decimal } from 'decimal.js';
+import { AppModule } from '../app.module.ts';
+import { AssistantService } from '../assistant/assistant.service.ts';
+import { PROMPT_VERSION } from '../assistant/tools.ts';
+import { CalculationService } from '../calculations/calculation.service.ts';
+import type {
+  AnswerKind,
+  AskResponse,
+  CalculationResponse,
+  LenderResult,
+  ScenarioInputs,
+} from '../contracts.ts';
+
+/**
+ * Asks a real model the evaluation questions through the production service and
+ * compares its answers with fixed expected data. Run with `npm run eval`, or
+ * `npm run eval -- held-out`. Add `--save` to keep the result.
+ */
+interface EvalCase {
+  id: string;
+  caseId: number;
+  question: string;
+  /** Several kinds are listed when more than one is a fair reading. */
+  kind: AnswerKind | AnswerKind[];
+  patch?: Record<string, string>;
+  /** Maximum, binding limit, and the change from the same lender's starting amount. */
+  rows?: Record<string, [maximum: number, limit: string, change?: number]>;
+  facts?: Record<string, number>;
+}
+
+const DOCS = new URL('../../../../docs/', import.meta.url);
+const read = (name: string) => readFileSync(new URL(name, DOCS), 'utf8');
+// Stays under the outbound limit of 15 a minute, so the limiter never affects the score.
+const GAP_MS = 4_200;
+
+function caseInputs(): Map<number, ScenarioInputs> {
+  const [header, ...lines] = read('reference.csv')
+    .trim()
+    .split('\n')
+    .map((line) => line.trim().split(','));
+  return new Map(
+    lines.map((cells) => {
+      const row = Object.fromEntries(header!.map((name, index) => [name, cells[index]!]));
+      const { applicantType, dependants, termYears, netMonthly, grossAnnual, rentMonthly } = row;
+      const { livingMonthly, repaymentsMonthly, loanBalances, cardLimits, caseId } = row;
+      const inputs = {
+        applicantType,
+        dependants: Number(dependants),
+        netMonthly,
+        grossAnnual,
+        rentMonthly,
+        livingMonthly,
+        repaymentsMonthly,
+        loanBalances,
+        cardLimits,
+        termYears: Number(termYears),
+      } as ScenarioInputs;
+      return [Number(caseId), inputs];
+    }),
+  );
+}
+
+const same = (actual: string | number | null | undefined, expected: number | string) =>
+  actual !== null && actual !== undefined && new Decimal(actual).eq(expected);
+
+/** Lists every difference from the expected data. An empty list is a pass. */
+function problems(expected: EvalCase, answer: AskResponse, baseline: CalculationResponse): string[] {
+  const found: string[] = [];
+  const kinds = [expected.kind].flat();
+  if (!kinds.includes(answer.kind)) return [`answered as ${answer.kind}, expected ${kinds.join(' or ')}`];
+  if (!expected.rows) {
+    if (answer.lenders.length > 0 || answer.variant) found.push('gave figures');
+    return found;
+  }
+  if (answer.trace.tool !== 'calculate_borrowing_power') found.push(`called ${answer.trace.tool}`);
+
+  const patch = Object.fromEntries(answer.changes.map(({ field, to }) => [field, to]));
+  const wanted = expected.patch ?? {};
+  const samePatch =
+    Object.keys(patch).length === Object.keys(wanted).length &&
+    Object.entries(wanted).every(([field, value]) =>
+      field === 'applicantType' ? patch[field] === value : same(patch[field], value),
+    );
+  if (!samePatch) found.push(`changed ${JSON.stringify(patch)}, expected ${JSON.stringify(wanted)}`);
+
+  for (const [key, [maximum, limit, change = 0]] of Object.entries(expected.rows)) {
+    const lender = answer.lenders.find((one) => one.lenderKey === key);
+    if (!lender || !same(lender.maximum, maximum) || lender.limit !== limit || !same(lender.change, change)) {
+      found.push(`lender ${key} was ${lender?.maximum} (${lender?.limit}), change ${lender?.change}`);
+    }
+  }
+  const results = (answer.variant ?? baseline).results;
+  for (const [path, value] of Object.entries(expected.facts ?? {})) {
+    if (path === 'highestDelta') {
+      if (!same(answer.highestChange, value)) found.push(`highest change was ${answer.highestChange}`);
+      continue;
+    }
+    const [key, name] = path.split('.') as [string, string];
+    const field = (name === 'assessmentBp' ? 'assessmentRateBp' : name) as keyof LenderResult;
+    const actual = results.find((result) => result.lenderKey === key)?.[field];
+    if (!same(actual as string, value)) found.push(`${path} was ${String(actual)}`);
+  }
+  return found;
+}
+
+async function main(): Promise<void> {
+  const heldOut = process.argv.includes('held-out');
+  const cases = JSON.parse(read(heldOut ? 'evals-held-out.json' : 'evals.json')) as EvalCase[];
+  const app = await NestFactory.createApplicationContext(AppModule, { logger: ['error', 'warn'] });
+  const assistant = app.get(AssistantService);
+  const calculations = app.get(CalculationService);
+  const inputsOf = caseInputs();
+  const results: { id: string; passed: boolean; model: string | null; ms: number; problems: string[] }[] = [];
+
+  for (const one of cases) {
+    const startedAt = Date.now();
+    const inputs = inputsOf.get(one.caseId)!;
+    const baseline = await calculations.calculate(inputs);
+    let model: string | null = null;
+    let found: string[];
+    let shown = '';
+    try {
+      const answer = await assistant.ask(
+        { question: one.question, inputs, rulesVersion: baseline.rulesVersion },
+        // A fresh session each time, so our own limit on users does not apply.
+        { session: one.id, address: one.id, signal: new AbortController().signal },
+      );
+      model = `${answer.trace.provider} ${answer.trace.model}`;
+      found = problems(one, answer, baseline);
+      shown = answer.answer.join(' ');
+    } catch (error) {
+      found = [`no answer: ${error instanceof Error ? error.message : 'unknown error'}`];
+    }
+    const ms = Date.now() - startedAt;
+    results.push({ id: one.id, passed: found.length === 0, model, ms, problems: found });
+    console.log(`${found.length === 0 ? 'PASS' : 'FAIL'}  ${one.id}  ${ms}ms  ${one.question}`);
+    if (found.length > 0) console.log(`      ${found.join('; ')}`);
+    if (process.argv.includes('--show')) console.log(`      ${shown}`);
+    await sleep(Math.max(0, GAP_MS - ms));
+  }
+
+  const passed = results.filter((result) => result.passed).length;
+  const times = results.map((result) => result.ms).sort((a, b) => a - b);
+  const summary = {
+    set: heldOut ? 'held-out' : 'main',
+    date: new Date().toISOString(),
+    promptVersion: PROMPT_VERSION,
+    models: [...new Set(results.map((result) => result.model))],
+    passed,
+    total: results.length,
+    medianMs: times[Math.floor(times.length / 2)],
+    slowestMs: times.at(-1),
+    failures: results.filter((result) => !result.passed).map(({ id, problems }) => ({ id, problems })),
+  };
+  console.log(
+    `\n${passed}/${results.length} passed with prompt ${PROMPT_VERSION} on ${summary.models.join(', ')}`,
+  );
+  if (process.argv.includes('--save')) {
+    writeFileSync(new URL(`eval-results-${summary.set}.json`, DOCS), `${JSON.stringify(summary, null, 2)}\n`);
+  }
+  await app.close();
+  process.exitCode = passed === results.length ? 0 : 1;
+}
+
+await main();

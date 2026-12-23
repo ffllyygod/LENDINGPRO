@@ -1,0 +1,231 @@
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import request from 'supertest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { QUESTIONS_PER_SESSION } from '../src/assistant/assistant.service.ts';
+import type { AskResponse, CalculationResponse } from '../src/contracts.ts';
+import type { PrismaService } from '../src/prisma/prisma.service.ts';
+import { createApp, seed } from './app.ts';
+import { CASE_2 } from './fixtures.ts';
+
+// These test our handling with a scripted model. They say nothing about how well
+// a real model chooses. `npm run eval` measures that.
+const ORIGIN = 'http://localhost:3000';
+let app: NestExpressApplication;
+let prisma: PrismaService;
+let rulesVersion: string;
+let sent: { url: string; body: string }[];
+
+type Call = { name: string; arguments: unknown };
+const modelCalls = (...calls: Call[]) =>
+  Response.json({
+    model: 'scripted',
+    choices: [
+      {
+        message: {
+          content: 'The model says $9,999,999.',
+          tool_calls: calls.map(({ name, arguments: args }) => ({
+            function: { name, arguments: typeof args === 'string' ? args : JSON.stringify(args) },
+          })),
+        },
+      },
+    ],
+  });
+const calculate = (args: object): Call => ({ name: 'calculate_borrowing_power', arguments: args });
+const respondWith = (make: () => Response | Promise<Response>) =>
+  vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
+    sent.push({ url, body: init.body as string });
+    return Promise.resolve(make());
+  });
+
+const ask = (question: string, options: { cookie?: string; body?: object } = {}) => {
+  const call = request(app.getHttpServer()).post('/api/assistant/questions').set('Origin', ORIGIN);
+  if (options.cookie) call.set('Cookie', options.cookie);
+  return call.send({ question, inputs: CASE_2, rulesVersion, ...options.body });
+};
+
+beforeAll(async () => {
+  seed();
+  ({ app, prisma } = await createApp());
+  const calculated = await request(app.getHttpServer()).post('/api/calculations').send(CASE_2);
+  rulesVersion = (calculated.body as CalculationResponse).rulesVersion;
+});
+afterAll(() => app.close());
+beforeEach(() => void (sent = []));
+afterEach(() => vi.unstubAllGlobals());
+
+describe('POST /api/assistant/questions', () => {
+  it('answers a what-if from the calculator, never from model text', async () => {
+    respondWith(() =>
+      modelCalls(
+        calculate({
+          question_type: 'test_change',
+          changes: [{ field: 'cardLimits', operation: 'set', value: 5000 }],
+        }),
+      ),
+    );
+    const response = await ask('Reduce total card limits to $5,000. How much does each maximum change?');
+    const body = response.body as AskResponse;
+    expect(response.status).toBe(200);
+    expect(body.lenders.map(({ lenderKey, maximum, change }) => [lenderKey, maximum, change])).toEqual([
+      ['A', '935000.00', '0.00'],
+      ['B', '973000.00', '47000.00'],
+      ['C', '935000.00', '0.00'],
+    ]);
+    expect(body).toMatchObject({
+      kind: 'what_if',
+      highestChange: '38000.00',
+      trace: { tool: 'calculate_borrowing_power' },
+    });
+    expect(JSON.stringify(body)).not.toContain('9,999,999');
+  });
+
+  it('sends the provider the question and lender names, but no client figures', async () => {
+    respondWith(() => modelCalls(calculate({ question_type: 'explain_result' })));
+    await ask('Why does Lender B offer less?', { body: { inputs: { ...CASE_2, netMonthly: '12345.67' } } });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.body).toContain('Why does Lender B offer less?');
+    expect(sent[0]!.body).not.toMatch(/12345|160000|lp_session|test-key/);
+  });
+
+  it('saves nothing, whatever is asked', async () => {
+    const before = await prisma.scenario.count();
+    respondWith(() => modelCalls({ name: 'save_scenario', arguments: {} }));
+    expect((await ask('Save this scenario')).body).toMatchObject({ code: 'answer_unverified' });
+    expect(await prisma.scenario.count()).toBe(before);
+  });
+
+  it.each([
+    ['no tool call', () => modelCalls()],
+    ['an unknown tool', () => modelCalls({ name: 'run_sql', arguments: {} })],
+    ['arguments that are not JSON', () => modelCalls(calculate('{oops' as unknown as object))],
+    ['an unknown argument', () => modelCalls(calculate({ question_type: 'explain_result', maximum: 1 }))],
+    ['an unknown lender', () => modelCalls(calculate({ question_type: 'explain_result', lenders: ['Z'] }))],
+    [
+      'a negative amount',
+      () =>
+        modelCalls(
+          calculate({
+            question_type: 'test_change',
+            changes: [{ field: 'cardLimits', operation: 'set', value: -1 }],
+          }),
+        ),
+    ],
+  ])('shows no figures after %s, and does not ask another model', async (_name, reply) => {
+    respondWith(reply);
+    const response = await ask('Reduce card limits to $5,000');
+    expect(response.status).toBe(502);
+    expect(response.body).toEqual({ code: 'answer_unverified', message: expect.any(String) as string });
+    expect(sent).toHaveLength(1);
+  });
+
+  it('declines advice even if the model tries to calculate', async () => {
+    respondWith(() => modelCalls(calculate({ question_type: 'explain_result' })));
+    const response = await ask('Should my client buy this property and take lender A?');
+    expect(response.body).toMatchObject({ kind: 'decline', lenders: [], variant: null });
+  });
+
+  it('asks which lender is meant instead of ignoring an unknown one', async () => {
+    respondWith(() => modelCalls(calculate({ question_type: 'explain_result' })));
+    expect((await ask('Why is Lender Z so low?')).body).toMatchObject({ kind: 'clarify', lenders: [] });
+  });
+
+  it('asks for one thing at a time when the model makes several calls', async () => {
+    respondWith(() =>
+      modelCalls(
+        calculate({ question_type: 'explain_result' }),
+        calculate({ question_type: 'explain_result' }),
+      ),
+    );
+    expect((await ask('Explain A. Explain B.')).body).toMatchObject({ kind: 'clarify' });
+  });
+
+  it('uses a fourth lender without a code change', async () => {
+    const rule = await prisma.lender.findFirstOrThrow({ where: { key: 'A' } });
+    await prisma.lender.create({ data: { ...rule, key: 'D', name: 'Lender D', sortOrder: 99 } });
+    try {
+      const calculated = await request(app.getHttpServer()).post('/api/calculations').send(CASE_2);
+      respondWith(() => modelCalls(calculate({ question_type: 'explain_result', lenders: ['D'] })));
+      const response = await ask('Why does Lender D offer this?', {
+        body: { rulesVersion: (calculated.body as CalculationResponse).rulesVersion },
+      });
+      expect((response.body as AskResponse).lenders.map((lender) => lender.lenderKey)).toEqual([
+        'A',
+        'B',
+        'C',
+        'D',
+      ]);
+    } finally {
+      await prisma.lender.delete({ where: { key: 'D' } });
+    }
+  });
+});
+
+describe('requests that never reach a provider', () => {
+  beforeEach(() => respondWith(() => modelCalls(calculate({ question_type: 'explain_result' }))));
+  afterEach(() => expect(sent).toEqual([]));
+
+  it.each([
+    ['an empty question', { question: '  ' }, 400, 'invalid_input'],
+    ['a very long question', { question: 'x'.repeat(1001) }, 400, 'invalid_input'],
+    ['invalid client details', { inputs: { ...CASE_2, netMonthly: '-1' } }, 400, 'invalid_input'],
+    ['an extra field', { owner: 'someone' }, 400, 'invalid_input'],
+    ['results from older lender rules', { rulesVersion: 'old' }, 409, 'rules_changed'],
+  ])('refuses %s', async (_name, body, status, code) => {
+    const response = await ask('Why?', { body });
+    expect(response.status).toBe(status);
+    expect(response.body).toMatchObject({ code });
+  });
+
+  it('refuses another website', async () => {
+    const response = await request(app.getHttpServer())
+      .post('/api/assistant/questions')
+      .set('Origin', 'https://elsewhere.example')
+      .send({ question: 'Why?', inputs: CASE_2, rulesVersion });
+    expect(response.status).toBe(403);
+  });
+});
+
+describe('limits and failures', () => {
+  const cookieOf = (response: request.Response) => response.headers['set-cookie']![0]!.split(';')[0]!;
+
+  it('allows one question at a time for each browser', async () => {
+    respondWith(() => modelCalls(calculate({ question_type: 'explain_result' })));
+    const cookie = cookieOf(await ask('Why?'));
+    let finish = () => {};
+    respondWith(
+      () =>
+        new Promise(
+          (resolve) => (finish = () => resolve(modelCalls(calculate({ question_type: 'explain_result' })))),
+        ),
+    );
+    const first = ask('Why?', { cookie }).then((response) => response);
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    const second = await ask('Why?', { cookie });
+    expect([second.status, (second.body as { code: string }).code]).toEqual([429, 'question_in_progress']);
+    finish();
+    expect((await first).status).toBe(200);
+  });
+
+  it('limits each browser, says when to retry, and sends nothing more', async () => {
+    respondWith(() => modelCalls(calculate({ question_type: 'explain_result' })));
+    const cookie = cookieOf(await ask('Why?').set('X-Forwarded-For', '203.0.113.1'));
+    for (let i = 1; i < QUESTIONS_PER_SESSION; i++) {
+      await ask('Why?', { cookie }).set('X-Forwarded-For', `203.0.113.${i + 1}`);
+    }
+    const before = sent.length;
+    const blocked = await ask('Why?', { cookie }).set('X-Forwarded-For', '203.0.113.99');
+    expect(blocked.status).toBe(429);
+    expect(Number(blocked.headers['retry-after'])).toBeGreaterThan(0);
+    expect(sent).toHaveLength(before);
+  });
+
+  it('gives a clear message when every provider is down, and the calculator still works', async () => {
+    respondWith(() => Response.json({ secret: 'provider text' }, { status: 503 }));
+    const response = await ask('Why?').set('X-Forwarded-For', '203.0.113.200');
+    expect(response.status).toBe(503);
+    expect(response.body).toMatchObject({ code: 'assistant_unavailable' });
+    expect(JSON.stringify(response.body)).not.toContain('provider text');
+    const calculated = await request(app.getHttpServer()).post('/api/calculations').send(CASE_2);
+    expect(calculated.body).toMatchObject({ highestMaximum: '935000.00' });
+  });
+});
