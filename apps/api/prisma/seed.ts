@@ -47,8 +47,9 @@ const lenders = [
 
 const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }) });
 try {
-  // Adds missing lenders only, so a rule changed later is never overwritten.
-  const { count } = await prisma.lender.createMany({ data: lenders, skipDuplicates: true });
+  // Fills an empty table only, so rules edited or removed later stay that way.
+  const isEmpty = (await prisma.lender.count()) === 0;
+  const { count } = isEmpty ? await prisma.lender.createMany({ data: lenders }) : { count: 0 };
   console.log(`Seeded ${count} new lender(s).`);
 } finally {
   await prisma.$disconnect();

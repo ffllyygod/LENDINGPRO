@@ -33,6 +33,28 @@ export interface LenderRule {
   maxDtiMultiple: string;
 }
 
+/** Percentages and amounts are typed text, such as "6.09". The API checks and converts them. */
+export interface SaveLenderRequest {
+  /** The rules the edit was based on, so a newer change is not overwritten. */
+  rulesVersion: string;
+  name: string;
+  interestRate: string;
+  buffer: string;
+  rentShare: string;
+  cardCommitment: string;
+  minExpenseSingle: string;
+  minExpenseCouple: string;
+  minPerDependant: string;
+  maxDtiMultiple: string;
+}
+
+export interface LenderRules {
+  rules: LenderRule[];
+  rulesVersion: string;
+  /** False when the server has no admin password. */
+  canEdit: boolean;
+}
+
 export type LimitType = 'servicing' | 'dti';
 
 /** Why a maximum is $0. More than one can apply. */

@@ -23,7 +23,7 @@ function amountProblem(value: unknown, label: string): string | null {
   return `${label} must be a dollar amount, such as 4500 or 4500.50`;
 }
 
-const amount = (label: string) =>
+export const amount = (label: string) =>
   z.unknown().transform((value, context) => {
     const problem = amountProblem(value, label);
     if (problem !== null) {

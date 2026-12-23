@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ApiException } from '../common/api-exception.ts';
-import type { Lender } from '../generated/prisma/client.ts';
+import type { Lender, Prisma } from '../generated/prisma/client.ts';
 import { PrismaService } from '../prisma/prisma.service.ts';
 import { type RuleSet, toRuleSet } from './lender-rules.ts';
 
@@ -9,10 +9,10 @@ export class LenderRepository {
   constructor(private readonly prisma: PrismaService) {}
 
   /** Loads all rules in one query. Any problem stops the calculation: no partial ranking. */
-  async loadRuleSet(): Promise<RuleSet> {
+  async loadRuleSet(database: Prisma.TransactionClient = this.prisma): Promise<RuleSet> {
     let rows: Lender[];
     try {
-      rows = await this.prisma.lender.findMany({ orderBy: [{ sortOrder: 'asc' }, { key: 'asc' }] });
+      rows = await database.lender.findMany({ orderBy: [{ sortOrder: 'asc' }, { key: 'asc' }] });
     } catch (error) {
       throw ApiException.databaseUnavailable(error);
     }

@@ -8,7 +8,7 @@ import {
   type ProviderReply,
   type ProviderRequest,
 } from './provider-client.ts';
-import { RateLimit } from './rate-limit.ts';
+import { RateLimit } from '../common/rate-limit.ts';
 import { CALCULATE, PROMPT_VERSION, RESPOND } from './tools.ts';
 
 /** One budget for a question, however many providers it takes. */
