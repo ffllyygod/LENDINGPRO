@@ -17,6 +17,8 @@
 | cardLimits | Sum of approved credit limits | AUD total |
 | termYears | Proposed term | whole positive years, default 30 if omitted |
 
+**Pay periods, added 23 December 2026 at the owner's request.** The five income and expense fields with a period may instead arrive in `enteredAs`, as an amount and `week`, `fortnight`, `month` or `year`. The API converts through a full year of 52 weeks, 26 fortnights or 12 months, rounds to the cent, and ignores any monthly or yearly figure sent beside it. The formulas below do not change.
+
 Proposed transport convention for input money is an unsigned plain AUD decimal string with at most two fractional digits. CSV, examples and UI show values in dollars. Keep identifiers and units consistent across tools and REST. Output amounts are decimal strings too. Allow a leading minus sign for signed surplus, raw DTI and deltas. Numeric counts travel as integers. Reject blanks, nulls, exponent strings, negatives, booleans, duplicate/unknown fields where supported, non-finite and unsafe values. No silent coercion of blanks to zero. Allow explicit zero. Proposed technical bounds are 0–100 dependants, 1–100 years and up to 999,999,999.99 per money field. Document these as demo choices. Reject with specific feedback. Never invent a relationship between gross and net or auto-add rent to gross.
 
 ## Seed data only
