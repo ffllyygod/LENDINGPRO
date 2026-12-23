@@ -25,3 +25,23 @@ model Lender {
 
   @@map("lender")
 }
+
+/// A saved household with the results shown at the time.
+/// Rules and results are snapshots, so reopening shows exactly what was saved.
+model Scenario {
+  id            String   @id @default(uuid()) @db.Uuid
+  /// SHA-256 of the browser's session cookie. The cookie itself is never stored.
+  ownerDigest   String   @db.Char(64)
+  name          String   @db.VarChar(80)
+  schemaVersion Int
+  /// Increases with every save, so an outdated tab cannot overwrite a newer one.
+  revision      Int      @default(1)
+  inputs        Json
+  rules         Json
+  result        Json
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([ownerDigest, updatedAt(sort: Desc)])
+  @@map("scenario")
+}

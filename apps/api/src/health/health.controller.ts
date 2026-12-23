@@ -16,11 +16,7 @@ export class HealthController {
     try {
       await this.prisma.$queryRaw`SELECT 1`;
     } catch (error) {
-      throw ApiException.unavailable(
-        'database_unavailable',
-        'The database is unavailable. Please try again shortly.',
-        error,
-      );
+      throw ApiException.databaseUnavailable(error);
     }
     return { status: 'ok', commit: this.config.RENDER_GIT_COMMIT };
   }

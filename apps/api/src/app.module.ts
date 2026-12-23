@@ -3,6 +3,7 @@ import { CalculationsModule } from './calculations/calculations.module.ts';
 import { APP_CONFIG, loadConfig } from './config.ts';
 import { HealthController } from './health/health.controller.ts';
 import { PrismaService } from './prisma/prisma.service.ts';
+import { ScenariosModule } from './scenarios/scenarios.module.ts';
 
 @Global()
 @Module({
@@ -11,5 +12,5 @@ import { PrismaService } from './prisma/prisma.service.ts';
 })
 export class CoreModule {}
 
-@Module({ imports: [CoreModule, CalculationsModule], controllers: [HealthController] })
+@Module({ imports: [CoreModule, CalculationsModule, ScenariosModule], controllers: [HealthController] })
 export class AppModule {}
