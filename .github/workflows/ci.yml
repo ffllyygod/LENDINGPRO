@@ -75,5 +75,16 @@ jobs:
           context: .
           file: apps/api/Dockerfile
           push: false
+          load: true
+          tags: lendingpro-api
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      # Without a database the health check must answer with a clean 503,
+      # which proves the image starts with all its production dependencies.
+      - name: Start the image
+        run: |
+          docker run -d --name api -p 3001:3001 -e APP_ORIGIN=http://localhost:3000 \
+            -e DATABASE_URL=postgresql://none:none@127.0.0.1:1/none lendingpro-api
+          curl --silent --retry 10 --retry-delay 1 --retry-connrefused --retry-all-errors \
+            http://localhost:3001/api/health | tee health.json
+          grep -q database_unavailable health.json || { docker logs api; exit 1; }
