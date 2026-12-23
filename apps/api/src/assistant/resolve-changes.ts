@@ -1,6 +1,6 @@
 import { Decimal } from 'decimal.js';
 import { fieldErrors, scenarioInputsSchema } from '../common/inputs.schema.ts';
-import type { InputChange, ScenarioInputs } from '../contracts.ts';
+import type { InputChange, InputField, ScenarioInputs } from '../contracts.ts';
 import {
   type NumberMention,
   isHypothetical,
@@ -134,6 +134,13 @@ export function resolveChanges(
     notes.push({ type: 'income_unchanged' });
   }
 
+  // A changed amount is no longer the one that was typed, so forget its pay period.
+  if (baseline.enteredAs) {
+    const kept = Object.entries(baseline.enteredAs).filter(
+      ([field]) => next[field as InputField] === baseline[field as InputField],
+    );
+    next.enteredAs = Object.fromEntries(kept);
+  }
   const valid = scenarioInputsSchema.safeParse(next);
   if (!valid.success) return clarify('not_allowed', fieldErrors(valid.error)[0]?.message);
 
@@ -225,6 +232,7 @@ function apply({ operation, value }: ProposedChange, current: Decimal): Decimal 
 
 export function listChanges(from: ScenarioInputs, to: ScenarioInputs): InputChange[] {
   return (Object.keys(from) as (keyof ScenarioInputs)[])
+    .filter((field) => field !== 'enteredAs')
     .filter((field) => String(from[field]) !== String(to[field]))
     .map((field) => ({ field, from: String(from[field]), to: String(to[field]) }));
 }

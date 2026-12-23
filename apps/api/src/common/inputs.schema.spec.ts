@@ -74,3 +74,61 @@ describe('scenario inputs', () => {
     expect(errorsFor({ maximum: '9999999' })).toEqual({ maximum: 'Unknown field' });
   });
 });
+
+describe('amounts typed in another pay period', () => {
+  const parse = (enteredAs: unknown, changes = {}) =>
+    scenarioInputsSchema.parse({ ...CASE_2, ...changes, enteredAs });
+
+  it.each([
+    ['1000', 'week', '4333.33', '52000'],
+    ['1000', 'fortnight', '2166.67', '26000'],
+    ['1000', 'month', '1000', '12000'],
+    ['1000', 'year', '83.33', '1000'],
+    ['0', 'week', '0', '0'],
+  ])('counts $%s a %s as $%s a month or $%s a year', (amount, per, monthly, annual) => {
+    const parsed = parse({ livingMonthly: { amount, per }, grossAnnual: { amount, per } });
+    expect(parsed).toMatchObject({ livingMonthly: monthly, grossAnnual: annual });
+  });
+
+  it('works out the amount itself and never trusts one sent beside it', () => {
+    const entered = { livingMonthly: { amount: '1000', per: 'week' } };
+    expect(parse(entered, { livingMonthly: '1' }).livingMonthly).toBe('4333.33');
+  });
+
+  it('keeps what was typed, except where it is already the period we count in', () => {
+    const typed = {
+      netMonthly: { amount: '0900.50', per: 'week' },
+      rentMonthly: { amount: '5', per: 'month' },
+    };
+    expect(parse(typed).enteredAs).toEqual({ netMonthly: { amount: '900.5', per: 'week' } });
+    expect(parse({ rentMonthly: { amount: '5', per: 'month' } })).toEqual({ ...CASE_2, rentMonthly: '5' });
+  });
+
+  it.each([
+    ['a negative amount', { amount: '-1', per: 'week' }, 'Net monthly income cannot be negative'],
+    ['a blank', { amount: '', per: 'week' }, 'Enter net monthly income, or 0 if there is none'],
+    [
+      'three decimals',
+      { amount: '1.005', per: 'week' },
+      'Net monthly income can have at most 2 decimal places',
+    ],
+    [
+      'an amount too large once converted',
+      { amount: '999999999', per: 'week' },
+      'Net monthly income must be $999,999,999.99 or less',
+    ],
+  ])('reports %s on its own field', (_label, netMonthly, message) => {
+    expect(errorsFor({ enteredAs: { netMonthly } })).toEqual({ netMonthly: message });
+  });
+
+  it.each([
+    [{ netMonthly: { amount: '1', per: 'day' } }, 'enteredAs.netMonthly.per'],
+    [{ netMonthly: { amount: 1, per: 'week' } }, 'enteredAs.netMonthly.amount'],
+    [{ cardLimits: { amount: '1', per: 'week' } }, 'enteredAs.cardLimits'],
+    ['weekly', 'enteredAs'],
+    [[], 'enteredAs'],
+    [null, 'enteredAs'],
+  ])('rejects %j', (enteredAs, path) => {
+    expect(Object.keys(errorsFor({ enteredAs }))).toEqual([path]);
+  });
+});

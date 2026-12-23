@@ -1,6 +1,7 @@
 import { Decimal } from 'decimal.js';
 import { z } from 'zod';
-import type { FieldError, ScenarioInputs } from '../contracts.ts';
+import type { EnteredAmount, FieldError, ScenarioInputs } from '../contracts.ts';
+import { COUNTED_PER, PAY_PERIODS, PERIOD_FIELDS, convertPeriod } from './pay-period.ts';
 
 const PLAIN_AMOUNT = /^\d+(\.\d+)?$/;
 const MAX_AMOUNT = new Decimal('999999999.99');
@@ -33,8 +34,15 @@ export const amount = (label: string) =>
     return new Decimal((value as string).trim()).toFixed();
   });
 
+const enteredAmountSchema = z.strictObject({
+  amount: z.string({ error: 'Must be sent as text, such as "4500.50"' }),
+  per: z.enum(PAY_PERIODS, { error: 'Choose week, fortnight, month or year' }),
+});
+
+const enteredAmount = z.exactOptional(enteredAmountSchema);
+
 /** The ten inputs from the brief. This is the only place their limits are defined. */
-export const scenarioInputsSchema = z.strictObject({
+const countedInputs = z.strictObject({
   applicantType: z.enum(['single', 'couple'], { error: 'Choose single or couple' }),
   dependants: z
     .int({ error: 'Number of dependants must be a whole number' })
@@ -52,7 +60,48 @@ export const scenarioInputsSchema = z.strictObject({
     .min(1, 'Loan term must be at least 1 year')
     .max(100, 'Loan term must be 100 years or less')
     .default(30),
+  enteredAs: z.exactOptional(
+    z.strictObject({
+      netMonthly: enteredAmount,
+      grossAnnual: enteredAmount,
+      rentMonthly: enteredAmount,
+      livingMonthly: enteredAmount,
+      repaymentsMonthly: enteredAmount,
+    }),
+  ),
 }) satisfies z.ZodType<ScenarioInputs>;
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const isEntered = (value: unknown): value is EnteredAmount => enteredAmountSchema.safeParse(value).success;
+
+/**
+ * Works out each counted amount from the one that was typed. An amount that is
+ * not acceptable is passed on as it is, so the rules above report it by field.
+ */
+function countEnteredAmounts(body: unknown): unknown {
+  if (!isObject(body) || !isObject(body.enteredAs)) return body;
+  const counted: Record<string, unknown> = { ...body };
+  const enteredAs: Record<string, unknown> = { ...body.enteredAs };
+  for (const field of PERIOD_FIELDS) {
+    const entered = enteredAs[field];
+    if (!isEntered(entered)) continue;
+    const { amount: typed, per } = entered;
+    if (amountProblem(typed, field) !== null) {
+      counted[field] = typed;
+      continue;
+    }
+    const amount = new Decimal(typed.trim()).toFixed();
+    counted[field] = convertPeriod({ amount, per }, COUNTED_PER[field]);
+    if (per === COUNTED_PER[field]) delete enteredAs[field];
+    else enteredAs[field] = { amount, per };
+  }
+  if (Object.keys(enteredAs).length > 0) counted.enteredAs = enteredAs;
+  else delete counted.enteredAs;
+  return counted;
+}
+
+export const scenarioInputsSchema = z.preprocess(countEnteredAmounts, countedInputs);
 
 /** Flattens a Zod error into one message per field, with stable paths. */
 export function fieldErrors(error: z.ZodError): FieldError[] {
