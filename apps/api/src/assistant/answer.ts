@@ -58,9 +58,10 @@ export function explain(
   calculation: CalculationResponse,
   lenderKeys: readonly string[] | undefined,
   topic: Topic = 'result',
+  goal: Decimal | null = null,
 ): Answer {
   const focus = withKeys(calculation, lenderKeys);
-  const answer = [standing(calculation, focus)];
+  const answer = [...(goal ? [goalSentence(focus, goal)] : []), standing(calculation, focus)];
   if (topic === 'result') {
     // One named lender is only meaningful next to another, so bring in the one it is measured against.
     const others = focus.length === 1 ? comparator(calculation, focus[0]!) : [];
@@ -77,6 +78,15 @@ export function explain(
     answer.push(...focus.map((result) => topicSentence(result, calculation.inputs, topic)));
   }
   return { ...EMPTY, kind: 'explain', answer, lenders: evidence(calculation, calculation) };
+}
+
+/** Answers "could they borrow $1m?" by comparing it with the amounts already calculated. */
+function goalSentence(focus: readonly LenderResult[], goal: Decimal): string {
+  const enough = focus.filter((result) => goal.lte(result.maximum));
+  if (enough.length > 0) return `${money(goal)} is within the estimate from ${names(enough)}.`;
+  const highest = Decimal.max(...focus.map((result) => result.maximum));
+  const who = focus.length === 1 ? focus[0]!.lenderName : 'any lender';
+  return `${money(goal)} is ${money(goal.minus(highest))} more than ${who} would offer.`;
 }
 
 /** Always states who really leads, so a wrong premise in the question is corrected. */
@@ -106,7 +116,7 @@ function comparator({ results, leaderKeys }: CalculationResponse, focus: LenderR
 
 function differences(first: LenderResult, second: LenderResult): string[] {
   if (first.maximum === second.maximum) {
-    if (new Decimal(first.maximum).isZero()) return [];
+    if (new Decimal(first.maximum).isZero() || first.monthlyRepayment === second.monthlyRepayment) return [];
     return [
       `Repayments still differ, because each lender has its own rate: ${money(first.monthlyRepayment)} a month with ` +
         `${first.lenderName} and ${money(second.monthlyRepayment)} with ${second.lenderName}.`,
@@ -217,8 +227,7 @@ function effects(before: CalculationResponse, after: CalculationResponse): strin
 
 function whyUnmoved(was: LenderResult, now: LenderResult): string {
   if (now.zeroReasons.includes('no_surplus')) return 'nothing is left each month for repayments';
-  if (now.zeroReasons.includes('dti_exhausted'))
-    return 'existing loans still use up the debt-to-income (DTI) limit';
+  if (now.zeroReasons.includes('dti_exhausted')) return 'the debt-to-income (DTI) limit is still $0';
   if (now.limit === 'dti' && was.dtiLimit === now.dtiLimit) {
     return 'debt-to-income (DTI) sets the limit and this change doesn’t affect it';
   }
@@ -280,25 +289,33 @@ export function constraints(
     result.limitsTied ? 'both limits equally' : limitWords(result.limit),
   );
   const answer = [
-    `${list([...byLimit].map(([limit, results]) => `${names(results)} ${results.length === 1 ? 'is' : 'are'} limited by ${limit}`))}.` +
-      (byLimit.size > 1 ? ' So no single input holds back every lender.' : ''),
+    `${list([...byLimit].map(([limit, results]) => `${names(results)} ${results.length === 1 ? 'is' : 'are'} limited by ${limit}`))}.`,
   ];
 
-  // Groups lenders by the test that helped them most, leaving out any that nothing helped.
+  // Groups lenders by the tests that helped them most. Equal best tests are all named.
   const best = new Map<string, string[]>();
   calculation.results.forEach((result, index) => {
-    const [top] = experiments
-      .map(({ label, lenders }) => ({ label, gain: new Decimal(lenders[index]!.change) }))
-      .sort((a, b) => b.gain.cmp(a.gain));
-    if (!top?.gain.gt(0)) return;
-    best.set(top.label, [...(best.get(top.label) ?? []), `${result.lenderName} (${money(top.gain)})`]);
+    const gains = experiments.map(({ label, lenders }) => ({
+      label,
+      gain: new Decimal(lenders[index]!.change),
+    }));
+    const top = Decimal.max(0, ...gains.map(({ gain }) => gain));
+    if (top.isZero()) return;
+    const labels = gains.filter(({ gain }) => gain.eq(top)).map(({ label }) => lowerFirst(label));
+    const key = new Intl.ListFormat('en-AU', { type: 'disjunction' }).format(labels);
+    best.set(key, [...(best.get(key) ?? []), `${result.lenderName} (${money(top)})`]);
   });
-  const tested = `I tested ${experiments.length} changes, one at a time`;
-  answer.push(
-    best.size === 0
-      ? `${tested}, and none of them raised any amount.`
-      : `${tested}. ${[...best].map(([label, lenders]) => `The biggest gain for ${list(lenders)} came from this one: ${lowerFirst(label)}.`).join(' ')}`,
-  );
+  if (experiments.length === 0) {
+    answer.push('There are no amounts to test yet. Start with income.');
+  } else {
+    const count = experiments.length;
+    const tested = count === 1 ? 'I tested 1 change' : `I tested ${count} changes, one at a time`;
+    answer.push(
+      best.size === 0
+        ? `${tested}, and ${count === 1 ? 'it raised no amount' : 'none of them raised any amount'}.`
+        : `${tested}. ${[...best].map(([labels, lenders]) => `The biggest gain for ${list(lenders)} came from this: ${labels}.`).join(' ')}`,
+    );
+  }
   return {
     ...EMPTY,
     kind: 'constraints',
@@ -336,7 +353,7 @@ export function clarify(
             `What if net income ${way} by ${by.value.toFixed()}%?`,
             `What if gross income ${way} by ${by.value.toFixed()}%?`,
           ]
-        : by && by.period !== 'week'
+        : by && by.period !== 'other'
           ? by.period === 'month'
             ? [`What if net income ${way} by ${money(by.value)} a month?`]
             : [`What if gross income ${way} by ${money(by.value)} a year?`]
@@ -360,9 +377,27 @@ export function clarify(
         'Paying off a card doesn’t change these results. Lenders count the card’s limit, not what is owed on it. Closing the card or lowering its limit would.',
         ['What if they closed all their credit cards?'],
       );
+    case 'part_of_cards':
+      return reply(
+        'Which card limits would be left? The calculator uses the total across all cards, so tell me the new total or how much it falls by.',
+        ['What if card limits dropped by $5,000?'],
+      );
     case 'part_of_loan':
       return reply(
-        'Is the loan fully paid off, or only partly? For a part payment, tell me how much the balance falls by, and the new monthly repayment if it changes.',
+        'Is every loan fully paid off, or only part of the debt? If something is still owed, tell me the new total balance and the new monthly repayments.',
+      );
+    case 'part_unmatched':
+      return reply(
+        'I could only match part of that, so I haven’t calculated it. Try one change at a time, naming the detail and its amount.',
+        ['What if card limits dropped to $5,000?', 'What if rental income rose by $500 a month?'],
+      );
+    case 'percent_of_zero':
+      return reply(
+        'That amount is $0 now, so a percentage makes no difference. Give the new amount instead.',
+      );
+    case 'rent_paid':
+      return reply(
+        'Rental income here is rent the client receives from an investment property. Rent they pay is part of living expenses, so tell me the new monthly living expenses instead.',
       );
     case 'no_loans':
       return reply('There are no existing loans in the client details, so there is nothing to pay off.');

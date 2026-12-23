@@ -92,6 +92,7 @@ export class ProviderRouter {
   ): Promise<RoutedReply> {
     const deadline = Date.now() + TOTAL_TIMEOUT_MS;
     let attempts = 0;
+    let timedOut = false;
 
     for (const provider of this.providers) {
       const isProbe = this.claim(provider);
@@ -107,19 +108,21 @@ export class ProviderRouter {
           attempts += 1;
           const outcome = await this.attempt(provider, slot, request, context, attempts, timeLeft);
           if (outcome instanceof ProviderFailure) {
+            timedOut = outcome.kind === 'timeout';
             if (outcome.kind === 'refused') throw new RequestRefused();
             this.recordFailure(provider, slot, outcome);
             if (outcome.kind !== 'credential') break;
             continue;
           }
-          provider.restingUntil = 0;
+          // Another question may have been told to wait in the meantime, so only a probe ends a rest.
+          if (isProbe) provider.restingUntil = 0;
           return { ...outcome, provider: provider.name, attempts };
         }
       } finally {
         if (isProbe) provider.probing = false;
       }
     }
-    throw new NoProviderAvailable(deadline - Date.now() < MIN_USEFUL_MS);
+    throw new NoProviderAvailable(timedOut || deadline - Date.now() < MIN_USEFUL_MS);
   }
 
   /** Returns null when the provider should be skipped, or whether this question is its test. */
@@ -132,7 +135,7 @@ export class ProviderRouter {
   }
 
   private recordFailure(provider: Provider, slot: Slot, { kind, retryAfterMs }: ProviderFailure): void {
-    const rest = (ms: number) => (provider.restingUntil = Date.now() + ms);
+    const rest = (ms: number) => (provider.restingUntil = Math.max(provider.restingUntil, Date.now() + ms));
     switch (kind) {
       case 'credential':
         slot.rejected = true;
@@ -141,6 +144,7 @@ export class ProviderRouter {
         // A little randomness stops every waiting question from returning at once.
         rest(retryAfterMs ?? THROTTLED_WAIT_MS * (1 + Math.random() / 4));
         return;
+      case 'timeout':
       case 'transient':
         rest(retryAfterMs ?? TRANSIENT_WAIT_MS);
         return;

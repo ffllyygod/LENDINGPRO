@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { LenderRule } from '../contracts.ts';
 
 /** Increase when the prompt or a tool definition changes. It is logged with every call. */
-export const PROMPT_VERSION = 'ask-1';
+export const PROMPT_VERSION = 'ask-2';
 
 export const CALCULATE = 'calculate_borrowing_power';
 export const RESPOND = 'respond_without_numbers';
@@ -150,6 +150,7 @@ Rules for changes:
 - Copy each number from the question. Never calculate a new one.
 - "to 8,000" or "were 8,000" is set. "by 8,000", "8,000 more" or "an extra 8,000" is increase_by. "8,000 less" is decrease_by.
 - Percentages use the percent operations: "up 15%" is increase_by_percent with 15. "Halve" is decrease_by_percent with 50.
+- A new or extra loan or card adds to what they have, so it is increase_by.
 - "No rental income" is rentMonthly set to 0. "Close the cards" is cardLimits set to 0.
 - "One more child" is dependants increase_by 1.
 - Fully paying off or clearing a loan is pay_off_existing_loans: true, with no entry in changes.
@@ -160,6 +161,7 @@ Examples:
 "How are the repayments worked out?" -> ${CALCULATE} {"question_type":"explain_result","topic":"monthly_repayment"}
 "What if rent went up by $300 and they had no cards?" -> ${CALCULATE} {"question_type":"test_change","changes":[{"field":"rentMonthly","operation":"increase_by","value":300},{"field":"cardLimits","operation":"set","value":0}]}
 "What if the personal loan was gone?" -> ${CALCULATE} {"question_type":"test_change","pay_off_existing_loans":true}
+"Could they get $700,000?" -> ${CALCULATE} {"question_type":"explain_result"}
 "What could get them a bigger loan?" -> ${CALCULATE} {"question_type":"find_biggest_constraint"}
 "Is Lender A a good choice for them?" -> ${RESPOND} {"reason":"personal_advice"}
 "What if their pay rose by $1,000?" -> ${RESPOND} {"reason":"income_type_unclear"}`;

@@ -171,7 +171,7 @@ describe('resting a provider', () => {
   });
 
   it('stays off after payment is required or the model is missing', async () => {
-    for (const code of [402, 404]) {
+    for (const code of [402, 404, 410]) {
       const next = await restAfter(status(code));
       expect(await next(7 * 24 * 3_600_000)).toEqual(['OR1']);
     }
@@ -200,6 +200,19 @@ describe('resting a provider', () => {
     replies = {};
     expect(await callsDuring(() => ask(router))).toEqual(['NV1']);
   });
+
+  it('keeps resting when a question that started earlier succeeds', async () => {
+    const router = new ProviderRouter(config());
+    let finish = () => {};
+    replies = { NV1: () => new Promise((resolve) => (finish = () => resolve(ok()))) };
+    const earlier = ask(router);
+    replies = { NV1: status(429, { 'retry-after': '3600' }) };
+    await ask(router);
+    finish();
+    expect(await earlier).toMatchObject({ provider: 'nvidia' });
+    replies = {};
+    expect(await callsDuring(() => ask(router))).toEqual(['OR1']);
+  });
 });
 
 describe('time and volume limits', () => {
@@ -211,6 +224,7 @@ describe('time and volume limits', () => {
     const result = ask(new ProviderRouter(config())).catch((error: unknown) => error);
     await vi.advanceTimersByTimeAsync(20_000);
     expect(await result).toBeInstanceOf(NoProviderAvailable);
+    expect(await result).toMatchObject({ timedOut: true });
     expect(calls).toEqual(['NV1', 'OR1']);
     const durations = logs.map((line) => (JSON.parse(line) as { duration_ms: number }).duration_ms);
     expect(durations).toEqual([7_000, 7_000]);

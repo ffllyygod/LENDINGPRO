@@ -13,7 +13,7 @@ import {
   RequestRefused,
   type RoutedReply,
 } from './provider-router.ts';
-import { asksForAdvice, numberMentions } from './question.ts';
+import { asksForAdvice, borrowingGoal, numberMentions } from './question.ts';
 import { RateLimit } from './rate-limit.ts';
 import { resolveChanges } from './resolve-changes.ts';
 import {
@@ -115,7 +115,10 @@ export class AssistantService {
     }
     if (![call, ...extra].every((one) => one.name === CALCULATE || one.name === RESPOND)) throw unverified();
     // Advice is declined even when it is mixed with a factual question.
-    if (asksForAdvice(question)) return { tool: call.name, answer: decline('personal_advice') };
+    const adviceCall = [call, ...extra].some(
+      (one) => one.name === RESPOND && parse(respondArguments, one.arguments).reason === 'personal_advice',
+    );
+    if (adviceCall || asksForAdvice(question)) return { tool: call.name, answer: decline('personal_advice') };
     if (extra.length > 0) return { tool: call.name, answer: clarify('one_question', mentions) };
 
     const keys = ruleSet.rules.map((rule) => rule.key);
@@ -141,7 +144,8 @@ export class AssistantService {
     // The model picked the calculator, so run it again rather than reuse a figure.
     const fresh = run(baseline.inputs);
     if (proposal.question_type === 'find_biggest_constraint') return constraints(fresh, run);
-    return explain(fresh, proposal.lenders, proposal.topic);
+    const goal = borrowingGoal(question, numberMentions(question));
+    return explain(fresh, proposal.lenders, proposal.topic, goal);
   }
 
   /** All limits are checked before any provider is contacted. */
@@ -152,7 +156,8 @@ export class AssistantService {
         message: 'Your last question is still being answered. Wait for it to finish.',
       });
     }
-    const wait = this.perSession.take(session) || this.perAddress.take(address);
+    const wait =
+      this.perAddress.wait(address) || this.perSession.take(session) || this.perAddress.take(address);
     if (wait > 0) throw new TooManyQuestions(Math.ceil(wait / 1_000));
   }
 }
@@ -185,7 +190,10 @@ function parse<T>(schema: { safeParse(value: unknown): { success: boolean; data?
 
 /** "Lender Z" must be questioned, not quietly answered with other lenders. */
 function unknownLender(question: string, { rules }: RuleSet): string | null {
-  const named = [...question.matchAll(/\b[Ll]ender ([A-Z0-9])\b/g)].map((match) => match[1]!);
+  // "Which lender I use" is not about a Lender I.
+  const named = [...question.matchAll(/\blender ((?!I\b)[a-z0-9])\b(?!['’])/gi)].map((match) =>
+    match[1]!.toUpperCase(),
+  );
   const known = rules.map((rule) => rule.key);
   if (named.every((key) => known.includes(key))) return null;
   return new Intl.ListFormat('en-AU').format(rules.map((rule) => rule.name));

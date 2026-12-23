@@ -1,3 +1,4 @@
+import { Decimal } from 'decimal.js';
 import { describe, expect, it } from 'vitest';
 import { ALL_RULES, CASE_1, CASE_2, CASE_3 } from '../../test/fixtures.ts';
 import { compareLenders } from '../calculations/calculate.ts';
@@ -51,6 +52,29 @@ describe('explain', () => {
   });
 });
 
+describe('amounts at the edges', () => {
+  it('compares a goal with what the lenders offer', () => {
+    const goal = (amount: string, keys?: string[]) =>
+      explain(calculate(CASE_2), keys, 'result', new Decimal(amount)).answer[0];
+    expect(goal('1000000')).toBe('$1,000,000 is $65,000 more than any lender would offer.');
+    expect(goal('930000')).toBe('$930,000 is within the estimate from Lender A and Lender C.');
+    expect(goal('930000', ['B'])).toBe('$930,000 is $4,000 more than Lender B would offer.');
+  });
+
+  it('does not blame loans when there is no gross income', () => {
+    const { answer } = explain(calculate({ ...CASE_1, grossAnnual: '0' }), ['A']);
+    expect(answer.join(' ')).toContain('gross income is $0, so its debt-to-income (DTI) limit is $0');
+    expect(answer.join(' ')).not.toContain('already owed');
+  });
+
+  it('does not say equal repayments differ', () => {
+    const [a] = ALL_RULES;
+    const twins = compareLenders(CASE_1, [a!, { ...a!, key: 'D', name: 'Lender D' }]);
+    const { answer } = explain({ inputs: CASE_1, rulesVersion: 'test', ...twins }, ['A', 'D']);
+    expect(answer.join(' ')).not.toContain('differ');
+  });
+});
+
 describe('whatIf', () => {
   it('separates one lender’s gain from the change in the highest amount', () => {
     const result = test(CASE_2, { cardLimits: '5000' });
@@ -90,11 +114,11 @@ describe('constraints', () => {
   it('names each limit and tests disclosed changes instead of guessing', () => {
     const result = constraints(calculate(CASE_2), calculate);
     expect(result.answer[0]).toBe(
-      'Lender A and Lender C are limited by debt-to-income (DTI) and Lender B is limited by the monthly budget. So no single input holds back every lender.',
+      'Lender A and Lender C are limited by debt-to-income (DTI) and Lender B is limited by the monthly budget.',
     );
     expect(result.answer[1]).toBe(
-      'I tested 5 changes, one at a time. The biggest gain for Lender A ($66,000) and Lender C ($96,000) came from this one: 10% more gross income. ' +
-        'The biggest gain for Lender B ($160,000) came from this one: 10% more net income.',
+      'I tested 5 changes, one at a time. The biggest gain for Lender A ($66,000) and Lender C ($96,000) came from this: 10% more gross income. ' +
+        'The biggest gain for Lender B ($160,000) came from this: 10% more net income.',
     );
     expect(Object.fromEntries(result.experiments.map((test) => [test.label, changes(test)]))).toEqual({
       'Close all credit cards': { A: 0, B: 71000, C: 0 },
@@ -108,6 +132,26 @@ describe('constraints', () => {
   it('skips tests that do not apply to this client', () => {
     const labels = constraints(calculate(CASE_1), calculate).experiments.map((test) => test.label);
     expect(labels).not.toContain('Pay off existing loans');
+  });
+
+  it('names every test that ties for the biggest gain', () => {
+    const { answer } = constraints(
+      calculate({ ...CASE_1, netMonthly: '7200', grossAnnual: '100000' }),
+      calculate,
+    );
+    expect(answer[1]).toContain(
+      'Lender C ($31,000) came from this: close all credit cards or 10% more net income.',
+    );
+  });
+
+  it('counts its tests correctly when there is little to test', () => {
+    const empty = { ...CASE_1, netMonthly: '0', grossAnnual: '0', livingMonthly: '0', cardLimits: '0' };
+    expect(constraints(calculate(empty), calculate).answer[1]).toBe(
+      'There are no amounts to test yet. Start with income.',
+    );
+    expect(constraints(calculate({ ...empty, grossAnnual: '50000' }), calculate).answer[1]).toBe(
+      'I tested 1 change, and it raised no amount.',
+    );
   });
 });
 

@@ -18,8 +18,8 @@ describe('numberMentions', () => {
     ['$2 million gross', [['2000000', null, null, null]]],
     ['net income up 10%', [['10%', 'difference', 'up', null]]],
     ['rent rises 7.5 per cent', [['7.5%', 'difference', 'up', null]]],
-    ['$300 more rent a month', [['300', 'difference', 'up', null]]],
-    ['rent of $300 a week', [['300', 'target', null, 'week']]],
+    ['$300 more rent a month', [['300', 'difference', 'up', 'month']]],
+    ['rent of $300 a week', [['300', 'target', null, 'other']]],
     ['gross income of $180,000 per year', [['180000', 'target', null, 'year']]],
     ['$500 a month less', [['500', 'difference', 'down', 'month']]],
     ['a loan over 25 years', [['25', null, null, null]]],
@@ -72,6 +72,8 @@ describe('phrases that change the meaning', () => {
     ['How much should the repayments be?', false],
     ['How much should they borrow at most?', false],
     ['Should they borrow the maximum?', true],
+    ['How much can they borrow, and which lender should they choose?', true],
+    ['Why should Lender B go lower than Lender A?', false],
   ])('advice: %s', (question, expected) => {
     expect(asksForAdvice(question)).toBe(expected);
   });

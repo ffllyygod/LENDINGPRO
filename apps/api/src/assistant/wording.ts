@@ -58,7 +58,11 @@ export function limitSentence(result: LenderResult, inputs: ScenarioInputs): str
       );
     }
     if (result.zeroReasons.includes('dti_exhausted')) {
-      reasons.push(`the ${money(inputs.loanBalances)} already owed uses up its debt-to-income (DTI) limit`);
+      reasons.push(
+        new Decimal(inputs.grossAnnual).isZero()
+          ? 'gross income is $0, so its debt-to-income (DTI) limit is $0'
+          : `the ${money(inputs.loanBalances)} already owed uses up its debt-to-income (DTI) limit`,
+      );
     }
     if (result.zeroReasons.includes('under_1000'))
       reasons.push('its limit is under $1,000, which rounds down to $0');

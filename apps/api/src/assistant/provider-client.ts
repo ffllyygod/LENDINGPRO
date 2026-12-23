@@ -32,7 +32,9 @@ export type FailureKind =
   | 'throttled'
   /** The free allowance is used up or payment is required. */
   | 'quota'
-  /** Network trouble, a timeout or a server error. */
+  /** No answer in time. */
+  | 'timeout'
+  /** Network trouble or a server error. */
   | 'transient'
   /** The model does not exist or cannot use tools. */
   | 'model'
@@ -114,7 +116,7 @@ export async function callProvider(request: ProviderRequest, signal: AbortSignal
     body = await response.json().catch(() => null);
     signal.throwIfAborted(); // the body may have been cut off by the timeout
   } catch {
-    throw new ProviderFailure('transient');
+    throw new ProviderFailure(signal.aborted ? 'timeout' : 'transient');
   }
   if (!response.ok) throw describeFailure(provider, response.status, response.headers, body);
 
@@ -167,7 +169,7 @@ function describeFailure(
     const daily = /per[- ]day|daily/i.test(error?.message ?? '');
     return new ProviderFailure(daily ? 'quota' : 'throttled', status, wait);
   }
-  if (status === 404) return new ProviderFailure('model', status);
+  if (status === 404 || status === 410) return new ProviderFailure('model', status);
   if (status === 408 || status >= 500) return new ProviderFailure('transient', status, wait);
   return new ProviderFailure('refused', status);
 }

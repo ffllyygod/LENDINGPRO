@@ -10,15 +10,27 @@ export class RateLimit {
 
   constructor(private readonly perMinute: number) {}
 
+  /** How many milliseconds until another event is allowed, without recording one. */
+  wait(key: string): number {
+    const now = Date.now();
+    const recent = this.recent(key, now);
+    return recent.length >= this.perMinute ? recent[0]! + MINUTE - now : 0;
+  }
+
   /** Records an event and returns 0, or returns how many milliseconds to wait. */
   take(key: string): number {
+    const wait = this.wait(key);
+    if (wait > 0) return wait;
     const now = Date.now();
-    const recent = (this.events.get(key) ?? []).filter((time) => now - time < MINUTE);
-    if (recent.length >= this.perMinute) return recent[0]! + MINUTE - now;
+    const recent = this.recent(key, now);
     recent.push(now);
     this.events.delete(key); // moves the key to the end, so the oldest are first
     this.events.set(key, recent);
     if (this.events.size > MAX_KEYS) this.events.delete(this.events.keys().next().value!);
     return 0;
+  }
+
+  private recent(key: string, now: number): number[] {
+    return (this.events.get(key) ?? []).filter((time) => now - time < MINUTE);
   }
 }

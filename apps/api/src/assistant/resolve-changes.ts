@@ -3,10 +3,16 @@ import { fieldErrors, scenarioInputsSchema } from '../common/inputs.schema.ts';
 import type { InputChange, ScenarioInputs } from '../contracts.ts';
 import {
   type NumberMention,
+  isHypothetical,
+  mentionsLoan,
   numberMentions,
   saysCardBalancePaid,
+  saysEveryLoan,
   saysLoansCleared,
   saysNone,
+  saysPartOfLoans,
+  saysRentPaid,
+  saysSomeCards,
   soundsLikeChange,
 } from './question.ts';
 import { type CalculateArguments, NUMERIC_FIELDS, type NumericField, type Operation } from './tools.ts';
@@ -17,7 +23,11 @@ export type ClarifyReason =
   | 'period_unclear'
   | 'to_or_by'
   | 'card_balance'
+  | 'part_of_cards'
   | 'part_of_loan'
+  | 'part_unmatched'
+  | 'percent_of_zero'
+  | 'rent_paid'
   | 'no_loans'
   | 'not_allowed';
 
@@ -55,7 +65,7 @@ const MONTHLY_FIELDS: readonly NumericField[] = [
 ];
 const COUPLE = /\b(?:couple|partner|joint|jointly|together|spouse|husband|wife|both|two applicants)\b/i;
 const SINGLE =
-  /\b(?:single|alone|sole|solo|one applicant|(?:only|just) one|on (?:their|his|her) own|by (?:themsel\w+|himself|herself))\b/i;
+  /\b(?:single|alone|sole|solo|one applicant|(?:only|just) one|on (?:their|his|her) own|without (?:his|her|their|the) (?:wife|husband|partner|spouse)|by (?:themsel\w+|himself|herself))\b/i;
 
 const isPercent = (operation: Operation) => operation.endsWith('_percent');
 const isIncrease = (operation: Operation) => operation.startsWith('increase');
@@ -68,8 +78,8 @@ const clarify = (reason: ClarifyReason, detail?: string): Resolution => ({
 /**
  * Turns the model's proposal into new inputs, or into a question for the user.
  * The model only names a field, an operation and a number from the question.
- * Anything the question does not support is refused here, and every sum is
- * done here too.
+ * Anything the question does not support is refused here, and so is a proposal
+ * that leaves part of the question out. Every sum is done here too.
  */
 export function resolveChanges(
   proposal: CalculateArguments,
@@ -90,31 +100,28 @@ export function resolveChanges(
 
   const isLoanField = ({ field }: ProposedChange) =>
     field === 'repaymentsMonthly' || field === 'loanBalances';
-  const clearsLoan = proposed.some(
-    (change) => isLoanField(change) && change.operation === 'set' && change.value === 0,
-  );
-  if (proposal.pay_off_existing_loans || (clearsLoan && saysLoansCleared(question))) {
+  const loanChanges = proposed.filter(isLoanField);
+  const loanAmountGiven = loanChanges.some((change) => change.value > 0);
+  const setsLoanToZero = loanChanges.some((change) => change.operation === 'set' && change.value === 0);
+  if (proposal.pay_off_existing_loans || (setsLoanToZero && !loanAmountGiven && saysLoansCleared(question))) {
     if (!saysLoansCleared(question)) return clarify('change_unclear');
-    // "Paid $10,000 off the car loan" is not the same as paying it off.
-    if (/\bpa(?:y|ys|id|ying)\b[^.?!]*\$?\d[^.?!]*\b(?:off|of)\b[^.?!]*\bloan/i.test(question)) {
-      if (!proposed.some((change) => change.value > 0 && isLoanField(change))) return clarify('part_of_loan');
-    } else {
-      if (new Decimal(baseline.loanBalances).isZero() && new Decimal(baseline.repaymentsMonthly).isZero()) {
-        return clarify('no_loans');
-      }
-      loansCleared = true;
-      next.repaymentsMonthly = '0';
-      next.loanBalances = '0';
-      proposed = proposed.filter((change) => !isLoanField(change));
-      mentions.filter((mention) => mention.value.isZero()).forEach((mention) => used.add(mention));
-      if (!/\b(?:only|all|every|both|each|any|no)\b/i.test(question)) notes.push({ type: 'only_loan' });
+    if (loanAmountGiven || saysPartOfLoans(question)) return clarify('part_of_loan');
+    if (new Decimal(baseline.loanBalances).isZero() && new Decimal(baseline.repaymentsMonthly).isZero()) {
+      return clarify('no_loans');
     }
+    loansCleared = true;
+    next.repaymentsMonthly = '0';
+    next.loanBalances = '0';
+    proposed = proposed.filter((change) => !isLoanField(change));
+    mentions.filter((mention) => mention.value.isZero()).forEach((mention) => used.add(mention));
+    if (!saysEveryLoan(question)) notes.push({ type: 'only_loan' });
   }
 
   for (const change of proposed) {
     const problem = checkAgainstQuestion(change, question, mentions, used);
     if (problem) return clarify(problem);
     const current = new Decimal(baseline[change.field]);
+    if (isPercent(change.operation) && current.isZero()) return clarify('percent_of_zero');
     const target = apply(change, current);
     if (change.field === 'dependants' || change.field === 'termYears') next[change.field] = target.toNumber();
     else next[change.field] = target.toFixed();
@@ -122,10 +129,9 @@ export function resolveChanges(
 
   if (proposal.applicant_type && proposal.applicant_type !== baseline.applicantType) {
     const evidence = proposal.applicant_type === 'couple' ? COUPLE : SINGLE;
-    if (evidence.test(question)) {
-      next.applicantType = proposal.applicant_type;
-      notes.push({ type: 'income_unchanged' });
-    }
+    if (!evidence.test(question)) return clarify('change_unclear');
+    next.applicantType = proposal.applicant_type;
+    notes.push({ type: 'income_unchanged' });
   }
 
   const valid = scenarioInputsSchema.safeParse(next);
@@ -134,9 +140,13 @@ export function resolveChanges(
   const changes = listChanges(baseline, valid.data);
   const askedForChange = proposed.length > 0 || loansCleared || next.applicantType !== baseline.applicantType;
   if (!askedForChange) {
-    const unusedNumber = mentions.some((mention) => mention.isAmount || mention.percent);
+    const hasNumber = mentions.some((mention) => mention.isAmount || mention.percent);
     // A what-if must never be answered with the unchanged figures.
-    if (proposal.question_type === 'test_change' || (unusedNumber && soundsLikeChange(question))) {
+    if (
+      proposal.question_type === 'test_change' ||
+      isHypothetical(question) ||
+      (hasNumber && soundsLikeChange(question))
+    ) {
       return clarify('change_unclear');
     }
     return { ok: true, inputs: valid.data, changes: [], notes: [] };
@@ -149,11 +159,16 @@ export function resolveChanges(
   if (changed.has('repaymentsMonthly') && !changed.has('loanBalances')) {
     if (!new Decimal(baseline.loanBalances).isZero()) notes.push({ type: 'balances_unchanged' });
   }
-  const known = new Set(NUMERIC_FIELDS.map((field) => new Decimal(baseline[field]).toFixed()));
+  // Every number must be accounted for: used, already on screen, or pointed out.
+  const onScreen = new Set(NUMERIC_FIELDS.map((field) => new Decimal(baseline[field]).toFixed()));
   for (const mention of mentions) {
-    if (mention.isAmount && !used.has(mention) && !known.has(mention.value.toFixed())) {
-      notes.push({ type: 'number_unused', amount: mention.value.toFixed() });
-    }
+    if (used.has(mention) || mention.isLoose) continue;
+    const isCurrent = !mention.percent && onScreen.has(mention.value.toFixed());
+    if (isCurrent && mention.meaning !== 'difference') continue;
+    if (loansCleared && mentionsLoan(mention.clause)) return clarify('part_of_loan');
+    // A lone amount may be a goal, such as "could they borrow $1m if…".
+    if (!mention.isAmount || mention.meaning !== null) return clarify('part_unmatched');
+    notes.push({ type: 'number_unused', amount: mention.value.toFixed() });
   }
   return { ok: true, inputs: valid.data, changes, notes };
 }
@@ -167,6 +182,10 @@ function checkAgainstQuestion(
 ): ClarifyReason | null {
   if (!FIELD_WORDS[field].test(question)) {
     return INCOME_FIELDS.includes(field) ? 'income_type_unclear' : 'change_unclear';
+  }
+  if (field === 'rentMonthly' && saysRentPaid(question)) return 'rent_paid';
+  if (field === 'cardLimits' && operation === 'set' && value === 0 && saysSomeCards(question)) {
+    return 'part_of_cards';
   }
   const matches = mentions.filter(
     (mention) => mention.value.eq(value) && mention.percent === isPercent(operation),
