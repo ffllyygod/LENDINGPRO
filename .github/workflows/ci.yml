@@ -191,3 +191,9 @@ jobs:
         env:
           BASE_URL: ${{ env.WEB_URL }}
         run: npm run test:e2e -- --grep @smoke
+      # Free AI services can be busy, so this warns without failing the release.
+      - name: Ask the live assistant a real question
+        continue-on-error: true
+        env:
+          BASE_URL: ${{ env.WEB_URL }}
+        run: npm run test:e2e -- --grep @live-ai
