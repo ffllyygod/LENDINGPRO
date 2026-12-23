@@ -2,7 +2,7 @@ import { Decimal } from 'decimal.js';
 import type { LenderResult, LenderRule, ScenarioInputs, ZeroReason } from '../contracts.ts';
 
 /** Change this whenever a formula or rounding rule changes. It is part of `rulesVersion`. */
-export const ENGINE_VERSION = 'calc-1';
+export const ENGINE_VERSION = 'calc-2';
 
 // 40 significant digits: far more than money needs, so only the final rounding
 // is visible. A private constructor keeps this setting away from other code.
@@ -100,7 +100,7 @@ export function calculateLender(inputs: ScenarioInputs, rule: LenderRule): Lende
     surplus: money(surplus),
     servicingLimit: limitMoney(servicingLimit),
     maxDtiMultiple: rule.maxDtiMultiple,
-    dtiLimitRaw: money(dtiLimitRaw),
+    dtiLimitRaw: dtiLimitRaw.gt(0) ? limitMoney(dtiLimitRaw) : money(dtiLimitRaw),
     dtiLimit: limitMoney(dtiLimit),
   };
 }
