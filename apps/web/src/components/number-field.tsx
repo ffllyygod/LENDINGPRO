@@ -6,18 +6,22 @@ interface NumberFieldProps {
   value: string;
   error?: string;
   onChange: (value: string) => void;
+  /** Marks a value that AI filled in, or one it left for the user. */
+  tone?: 'found' | 'missing' | undefined;
   /** Lets the user say how often the amount is paid. */
   period?: { value: PayPeriod; onChange: (per: PayPeriod) => void };
 }
 
-export function NumberField({ field, value, error, onChange, period }: NumberFieldProps) {
+const TONES = { found: 'border-2 border-brand', missing: 'border-2 border-gold' };
+
+export function NumberField({ field, value, error, onChange, period, tone }: NumberFieldProps) {
   return (
     <div>
       <label htmlFor={field.name} className="block font-semibold">
         {field.label}
       </label>
       <div
-        className={`mt-2 flex min-h-12 items-center rounded-md border bg-white px-3 focus-within:outline-3 focus-within:outline-offset-2 focus-within:outline-brand ${error ? 'border-2 border-danger' : 'border-field'}`}
+        className={`mt-2 flex min-h-12 items-center rounded-md border bg-white px-3 focus-within:outline-3 focus-within:outline-offset-2 focus-within:outline-brand ${error ? 'border-2 border-danger' : tone ? TONES[tone] : 'border-field'}`}
       >
         {field.money && (
           <span aria-hidden className="pr-1 text-muted">

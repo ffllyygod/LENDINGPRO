@@ -1,10 +1,14 @@
-import type { LenderRule, SaveLenderRequest } from '@api/contracts';
+import type {
+  LenderDraft as DescribedLender,
+  LenderNumber,
+  LenderRule,
+  SaveLenderRequest,
+} from '@api/contracts';
 import { type FieldInfo, clean, groupThousands } from './draft';
 import { formatMoney, formatPercent } from './format';
 
 /** What the lender form holds: exactly what was typed. */
 export type LenderDraft = Omit<SaveLenderRequest, 'rulesVersion'>;
-type NumberName = Exclude<keyof LenderDraft, 'name'>;
 
 export const EMPTY_LENDER: LenderDraft = {
   name: '',
@@ -18,8 +22,14 @@ export const EMPTY_LENDER: LenderDraft = {
   maxDtiMultiple: '',
 };
 
-type Field = Omit<FieldInfo, 'name'> & { name: NumberName; show: (rule: LenderRule) => string };
-const field = (name: NumberName, label: string, unit: string, hint: string, show: Field['show']): Field => ({
+type Field = Omit<FieldInfo, 'name'> & { name: LenderNumber; show: (rule: LenderRule) => string };
+const field = (
+  name: LenderNumber,
+  label: string,
+  unit: string,
+  hint: string,
+  show: Field['show'],
+): Field => ({
   name,
   label,
   unit,
@@ -85,6 +95,33 @@ export function toLenderRequest(draft: LenderDraft, rulesVersion: string): SaveL
 export interface Editing {
   original: LenderRule | null;
   draft: LenderDraft;
+  /** Set when AI filled in the form from a description. */
+  described?: DescribedLender;
+}
+
+/** Opens the form with what the AI read, for a person to check and save. */
+export function fromDescription(described: DescribedLender): Editing {
+  const { action, basedOn, values, rules } = described;
+  const original = action === 'change' ? rules.rules.find((rule) => rule.key === basedOn?.key) : undefined;
+  const money = LENDER_FIELDS.filter((one) => one.money).map(({ name }) => [
+    name,
+    groupThousands(values[name]),
+  ]);
+  return { original: original ?? null, draft: { ...values, ...Object.fromEntries(money) }, described };
+}
+
+/** Where a value came from, so that nothing the AI filled in goes unchecked. */
+export function sourceOf({ original, draft, described }: Editing, name: LenderNumber): string | null {
+  if (!described) return null;
+  const quote = described.found[name];
+  // Once someone edits a value, it is theirs.
+  if (clean(draft[name]) !== described.values[name]) return null;
+  if (quote !== undefined) {
+    const was = original && LENDER_FIELDS.find((one) => one.name === name)?.show(original);
+    return `From your words: \u201c${quote}\u201d${was ? `. It was ${was}` : ''}`;
+  }
+  if (draft[name] === '') return 'Not in your text. Please fill this in';
+  return original ? null : `Copied from ${described.basedOn?.name}`;
 }
 
 /** Decides what the form shows after someone else's change, so theirs is never overwritten unseen. */

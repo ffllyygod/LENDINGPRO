@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { type Page, expect, test } from '@playwright/test';
-import type { LenderRules } from '../apps/api/src/contracts.ts';
+import type { LenderDraft, LenderRules } from '../apps/api/src/contracts.ts';
 
 // Changes are answered here, because the other tests share the same database.
 // The API's own tests check that they are stored, protected and used.
@@ -26,7 +26,7 @@ async function openAdmin(page: Page, { unlock = true } = {}) {
   if (!unlock) return;
   await page.getByLabel('Admin password').fill(PASSWORD);
   await page.getByRole('button', { name: 'Unlock editing' }).click();
-  await expect(page.getByRole('button', { name: 'Add a lender' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add a lender by hand' })).toBeVisible();
 }
 
 test('shows every rule from the brief without a password', { tag: '@smoke' }, async ({ page }) => {
@@ -101,7 +101,7 @@ for (const [what, change, message] of [
       await expect(page.getByLabel('Interest rate')).toHaveValue('7.77');
       await expect(page.getByLabel('Safety buffer')).toHaveValue('3');
     } else {
-      await expect(page.getByRole('button', { name: 'Add a lender' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Add a lender by hand' })).toBeVisible();
     }
   });
 }
@@ -126,3 +126,74 @@ for (const width of [360, 1280]) {
     expect(content).toBeLessThanOrEqual(screen!);
   });
 }
+
+test('fills in the form from a description, and saves only when asked', async ({ page }) => {
+  await openAdmin(page);
+  const writes: unknown[] = [];
+  await page.route('**/api/lenders', async (route) => {
+    if (route.request().method() === 'POST') writes.push(route.request().postDataJSON());
+    await route.fallback();
+  });
+  await page.route('**/api/lenders/draft', async (route) => {
+    const rules = (await (await page.request.get('/api/lenders')).json()) as LenderRules;
+    const draft: LenderDraft = {
+      action: 'add',
+      basedOn: null,
+      values: {
+        name: 'Reef Bank',
+        interestRate: '5.79',
+        buffer: '3',
+        rentShare: '80',
+        cardCommitment: '3',
+        minExpenseSingle: '2500',
+        minExpenseCouple: '3900',
+        minPerDependant: '900',
+        maxDtiMultiple: '',
+      },
+      found: { interestRate: 'at 5.79%' },
+      notes: ['Not used from your text: $395.'],
+      rules: { ...rules, canEdit: true },
+      trace: { tool: 't', provider: 'NVIDIA', model: 'm', promptVersion: 'v', attempts: 1, durationMs: 900 },
+    };
+    await route.fulfill({ json: draft });
+  });
+
+  const description = page.getByLabel(/Describe it in your own words/);
+  await description.fill('Reef Bank at 5.79%, with a $395 fee');
+  await page.getByRole('button', { name: 'Fill in the form' }).click();
+  await expect(page.getByLabel('Lender name')).toHaveValue('Reef Bank');
+  await expect(page.getByText('From your words: “at 5.79%”')).toBeVisible();
+  await expect(page.getByText('Not used from your text: $395.')).toBeVisible();
+  await expect(page.getByLabel('Maximum DTI')).toHaveAccessibleDescription(/Please fill this in/);
+  await expect(page.getByLabel('Minimum for a couple')).toHaveValue('3,900');
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await page.setViewportSize({ width: 320, height: 700 });
+  const overflow = () => document.documentElement.scrollWidth - document.documentElement.clientWidth;
+  expect(await page.evaluate(overflow)).toBe(0);
+  expect(writes).toEqual([]);
+
+  // Closing the form keeps the text, so it can be corrected.
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(description).toHaveValue(/Reef Bank/);
+  await page.getByRole('button', { name: 'Fill in the form' }).click();
+  await page.getByLabel('Maximum DTI').fill('6.5');
+  await page.getByRole('button', { name: 'Save lender' }).click();
+  await expect(page.getByText('Reef Bank is saved. New calculations use these rules.')).toBeVisible();
+  expect(writes).toHaveLength(1);
+  expect(writes[0]).toMatchObject({ name: 'Reef Bank', minExpenseCouple: '3900', maxDtiMultiple: '6.5' });
+  await expect(description).toHaveValue('');
+});
+
+test('keeps the text and the ordinary form when the AI is unavailable', async ({ page }) => {
+  await openAdmin(page);
+  const message = 'The AI is unavailable right now. You can still fill in the form yourself.';
+  await page.route('**/api/lenders/draft', (route) =>
+    route.fulfill({ status: 503, json: { code: 'assistant_unavailable', message } }),
+  );
+  await page.getByRole('button', { name: /^Same as Lender A/ }).click();
+  await page.getByRole('button', { name: 'Fill in the form' }).click();
+  await expect(page.getByText(message)).toBeVisible();
+  await expect(page.getByLabel(/Describe it in your own words/)).toHaveValue(/Coral Mutual/);
+  await page.getByRole('button', { name: 'Add a lender by hand' }).click();
+  await expect(page.getByLabel('Lender name')).toHaveValue('');
+});
