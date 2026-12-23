@@ -24,7 +24,7 @@ import {
   type RoutedReply,
 } from './provider-router.ts';
 import type { ToolCall } from './provider-client.ts';
-import { asksForAdvice, hideLenderNames, numberMentions } from './question.ts';
+import { asksForAdvice, hideLenderNames, numberMentions, termIn } from './question.ts';
 import { MAX_QUESTION_LENGTH } from './assistant.schema.ts';
 import { listChanges } from '../common/input-changes.ts';
 import { RateLimit } from '../common/rate-limit.ts';
@@ -230,7 +230,8 @@ export class AssistantService {
       const isOnScreen = after.results.some((result) => target.eq(result.maximum));
       if (!isOnScreen) return clarify('repayment_amount', []);
     }
-    return continued(explain(after, keys, proposal.topic, target, proposal.asks_meaning), context);
+    const topic = (proposal.asks_meaning && termIn(question)) || proposal.topic;
+    return continued(explain(after, keys, topic, target, proposal.asks_meaning), context);
   }
 
   /** All limits are checked before any provider is contacted. */

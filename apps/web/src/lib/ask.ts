@@ -27,19 +27,18 @@ export function previousQuestion(
   return isOnScreen ? next : null;
 }
 
-/** A round amount above what any lender offers now. */
-const nextGoal = (highest: string) => String((Math.floor(Number(highest) / 100_000) + 1) * 100_000);
+/** The next round amount above what any lender offers now. */
+const nextGoal = (highest: string, step: number) =>
+  formatMoney(String((Math.floor(Number(highest) / step) + 1) * step));
 
 /** Example questions that make sense for the client on screen. */
-export function starterQuestions({
-  inputs,
-  results,
-  leaderKeys,
-  highestMaximum,
-}: CalculationResponse): string[] {
+export function starterQuestions({ inputs, results, leaderKeys, highestMaximum }: CalculationResponse): {
+  forwards: string[];
+  backwards: string[];
+} {
   const [onlyLeader] = leaderKeys.length === 1 ? results.filter((r) => r.lenderKey === leaderKeys[0]) : [];
   const has = (amount: string) => Number(amount) > 0;
-  return [
+  const forwards = [
     onlyLeader
       ? `Why can this client borrow more from ${onlyLeader.lenderName}?`
       : 'Why do the lenders offer different amounts?',
@@ -48,6 +47,15 @@ export function starterQuestions({
       : []),
     ...(Number(inputs.cardLimits) > 5000 ? ['What if the credit card limit dropped to $5,000?'] : []),
     'Which input is holding this client back most?',
-    `What must they earn to borrow ${formatMoney(nextGoal(highestMaximum))}?`,
   ];
+  const goal = nextGoal(highestMaximum, 100_000);
+  const backwards = [
+    `What must they earn to borrow ${goal}?`,
+    `How much rent would they need to borrow ${goal}?`,
+    // Cards have a smaller effect than income, so this aims for a nearer amount.
+    ...(Number(inputs.cardLimits) > 5000
+      ? [`How low must card limits be to borrow ${nextGoal(highestMaximum, 50_000)}?`]
+      : []),
+  ];
+  return { forwards, backwards };
 }

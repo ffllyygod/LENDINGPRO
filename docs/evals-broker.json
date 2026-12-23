@@ -405,5 +405,41 @@
         0
       ]
     }
+  },
+  {
+    "id": "B22",
+    "caseId": 2,
+    "question": "How much rent would they need to borrow $1,000,000?",
+    "kind": "target",
+    "patch": {},
+    "targets": {
+      "A": {
+        "rentMonthly": null
+      },
+      "B": {
+        "rentMonthly": 3183
+      },
+      "C": {
+        "rentMonthly": null
+      }
+    }
+  },
+  {
+    "id": "B23",
+    "caseId": 2,
+    "question": "How low must card limits be to borrow $950,000?",
+    "kind": "target",
+    "patch": {},
+    "targets": {
+      "A": {
+        "cardLimits": null
+      },
+      "B": {
+        "cardLimits": 10030
+      },
+      "C": {
+        "cardLimits": null
+      }
+    }
   }
 ]

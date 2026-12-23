@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { asksForAdvice, hideLenderNames, numberMentions } from './question.ts';
+import { asksForAdvice, hideLenderNames, numberMentions, termIn } from './question.ts';
 
 const read = (question: string) =>
   numberMentions(question).map(({ value, percent, meaning, direction, period }) => [
@@ -72,4 +72,12 @@ describe('asksForAdvice', () => {
   ])('advice: %s', (question, expected) => {
     expect(asksForAdvice(question)).toBe(expected);
   });
+});
+
+it.each([
+  ['What does DTI mean?', 'debt_to_income'],
+  ['Explain the assessment rate', 'interest_rate'],
+  ['What is a card limit?', undefined],
+])('finds the term in "%s"', (question, topic) => {
+  expect(termIn(question)).toBe(topic);
 });

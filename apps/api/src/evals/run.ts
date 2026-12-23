@@ -35,8 +35,8 @@ interface EvalCase {
   /** Maximum, binding limit, and the change from the same lender's starting amount. */
   rows?: Record<string, [maximum: number, limit: string, change?: number]>;
   facts?: Record<string, number>;
-  /** For a target loan: the amount each lender needs. */
-  targets?: Record<string, Record<string, number>>;
+  /** For a target loan: the amount each lender needs. Null when no amount is enough. */
+  targets?: Record<string, Record<string, number | null>>;
   /** The answer has figures, but which ones is open. */
   figures?: boolean;
   /** Text the reader must be able to see in the answer or its notes. */
@@ -90,7 +90,9 @@ function problems(expected: EvalCase, answer: AskResponse, baseline: Calculation
     const needed = Object.fromEntries(
       answer.targets.map(({ lenderKey, needs }) => [
         lenderKey,
-        Object.fromEntries(needs.map((need) => [need.field, Number(need.needed)])),
+        Object.fromEntries(
+          needs.map(({ field, needed }) => [field, needed === null ? null : Number(needed)]),
+        ),
       ]),
     );
     if (!isDeepStrictEqual(needed, expected.targets)) found.push(`needs were ${JSON.stringify(needed)}`);

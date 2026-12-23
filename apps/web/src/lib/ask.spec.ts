@@ -26,13 +26,25 @@ const calculation = (inputs: object = {}, other: object = {}) =>
 
 describe('starterQuestions', () => {
   it('leaves out questions that do not apply to the client', () => {
-    expect(starterQuestions(calculation())).toHaveLength(5);
+    expect(starterQuestions(calculation())).toMatchObject({
+      forwards: { length: 4 },
+      backwards: [
+        'What must they earn to borrow $1,000,000?',
+        'How much rent would they need to borrow $1,000,000?',
+        'How low must card limits be to borrow $950,000?',
+      ],
+    });
     const simple = calculation({ repaymentsMonthly: '0', loanBalances: '0', cardLimits: '5000' });
-    expect(starterQuestions(simple)).toEqual([
-      'Why do the lenders offer different amounts?',
-      'Which input is holding this client back most?',
-      'What must they earn to borrow $1,000,000?',
-    ]);
+    expect(starterQuestions(simple)).toEqual({
+      forwards: [
+        'Why do the lenders offer different amounts?',
+        'Which input is holding this client back most?',
+      ],
+      backwards: [
+        'What must they earn to borrow $1,000,000?',
+        'How much rent would they need to borrow $1,000,000?',
+      ],
+    });
   });
 });
 

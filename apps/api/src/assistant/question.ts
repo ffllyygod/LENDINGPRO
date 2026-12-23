@@ -1,5 +1,6 @@
 import { Decimal } from 'decimal.js';
 import type { PayPeriod } from '../contracts.ts';
+import type { Topic } from './tools.ts';
 
 /**
  * Reads the numbers in a question without any AI. The model says what a number
@@ -229,6 +230,15 @@ export function hideLenderNames(question: string, names: readonly string[]): str
 /** A second check for advice, in case the model misses it. */
 const ADVICE =
   /\b(?:should|ought)\b(?!\s+lender).{0,60}\b(?:buy|purchase|invest|take|choose|pick|go|apply|sign|refinance|sell|borrow)\b|\b(?:recommend|advise|your advice|good (?:idea|choice|investment|time)|worth (?:it|buying)|best (?:lender|loan|option) for)\b/i;
+const TERMS: readonly [RegExp, Topic][] = [
+  [/\bDTI\b|\bdebt[\s-]to[\s-]income\b/i, 'debt_to_income'],
+  [/\b(?:assessment|test) rate\b|\bbuffer\b/i, 'interest_rate'],
+  [/\bservicing\b|\bmonthly budget\b/i, 'monthly_budget'],
+];
+/** The term a question names, so that "what does DTI mean?" is never answered about something else. */
+export const termIn = (question: string): Topic | undefined =>
+  TERMS.find(([words]) => words.test(question))?.[1];
+
 export const asksForAdvice = (question: string) =>
   // "How much should they borrow at most?" asks for a figure. "…to buy this house" asks for advice.
   ADVICE.test(
