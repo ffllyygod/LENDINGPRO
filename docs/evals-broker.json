@@ -555,5 +555,32 @@
         96000
       ]
     }
+  },
+  {
+    "id": "B29",
+    "caseId": 2,
+    "after": "What if they paid off the car loan?",
+    "question": "How much would the limit change if the credit card limit dropped to $5,000?",
+    "kind": "what_if",
+    "patch": {
+      "cardLimits": "5000"
+    },
+    "rows": {
+      "A": [
+        935000,
+        "dti",
+        0
+      ],
+      "B": [
+        973000,
+        "servicing",
+        47000
+      ],
+      "C": [
+        935000,
+        "dti",
+        0
+      ]
+    }
   }
 ]

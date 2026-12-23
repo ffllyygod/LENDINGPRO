@@ -89,7 +89,7 @@ Real models, 23 December 2026, prompt `ask-6`, on NVIDIA. The score checks the v
 | 10 main questions | 10/10 |
 | 26 held-out questions, written before the prompt was tuned | 26/26. The first run scored 25/26 |
 | 24 questions the assistant once got wrong | 23/24 |
-| 28 broker questions: follow-ups, working backwards and everyday wording | 18 of the first 21. Seven were added later and are not scored yet |
+| 29 broker questions: follow-ups, working backwards and everyday wording | 18 of the first 21. Eight were added later and are not scored yet |
 | 14 descriptions of a lender | 14/14 |
 
 Only the first 25/26 is a fair result for unseen questions, because later changes were informed by these sets. The misses:

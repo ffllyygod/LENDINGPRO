@@ -7,6 +7,7 @@ import {
   hideLenderNames,
   isCompleteQuestion,
   numberMentions,
+  refersBack,
   termIn,
 } from './question.ts';
 
@@ -141,4 +142,17 @@ it.each([
   ['And for Lender B?', false],
 ])('knows whether "%s" is complete by itself', (question, expected) => {
   expect(isCompleteQuestion(question)).toBe(expected);
+});
+
+it.each([
+  ['How much would the limit change if the credit card limit dropped to $5,000?', false],
+  ['What if rent rose by $500 and card limits dropped to $5,000?', false],
+  ['How much more could they borrow if they closed their cards?', false],
+  ['And if rent rose by $500 a month?', true],
+  ['What if rent rose by $500 a month as well?', true],
+  ['What if it rose by $800?', true],
+  ['What if rent rose by $800 instead?', true],
+  ['What if they earned $500 more?', true],
+])('knows whether a question points to the one before it: %s', (question, expected) => {
+  expect(refersBack(question)).toBe(expected);
 });
