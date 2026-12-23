@@ -46,6 +46,11 @@ describe('lender form', () => {
     });
   });
 
+  it('never turns a decimal comma into an amount 100 times larger', () => {
+    const draft = { ...toLenderDraft(RULE), minPerDependant: '900,50' };
+    expect(toLenderRequest(draft, 'v1')).toMatchObject({ minPerDependant: '900,50' });
+  });
+
   it('never drops a comma from a percentage or a multiple, because it could be a decimal point', () => {
     const draft = { ...toLenderDraft(RULE), interestRate: '6,1', maxDtiMultiple: '6,5' };
     expect(toLenderRequest(draft, 'v1')).toMatchObject({ interestRate: '6,1', maxDtiMultiple: '6,5' });

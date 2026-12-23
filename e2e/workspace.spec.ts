@@ -250,3 +250,40 @@ for (const width of [360, 1280]) {
     expect(await problems(page)).toEqual([]);
   });
 }
+
+test('a payslip amount with cents counts as the same amount', async ({ page }) => {
+  await loadCouple(page);
+  await page.getByRole('textbox', { name: 'Net income' }).fill('$12,800.00');
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
+  await page.getByRole('textbox', { name: 'Loan repayments' }).fill('650.50');
+  await expect(page.getByText('Calculate again before saving')).toBeVisible();
+  await page.getByRole('button', { name: 'Calculate again' }).last().click();
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
+  await expect(page.getByText('Calculate again before saving')).toBeHidden();
+});
+
+test('asks about an amount that could be read two ways', async ({ page }) => {
+  await loadCouple(page);
+  const repayments = page.getByRole('textbox', { name: 'Loan repayments' });
+  await repayments.fill('650,50');
+  await repayments.blur();
+  await expect(repayments).toHaveValue('650,50');
+  await page.getByRole('button', { name: 'Calculate again' }).last().click();
+  await expect(repayments).toHaveAttribute('aria-invalid', 'true');
+});
+
+test('a save survives a slow first answer', async ({ page }) => {
+  await page.route('**/api/assistant/questions', async (route) => {
+    await page.getByText(/^Saved \d/).waitFor();
+    const response = await route.fetch();
+    await route.fulfill({ response });
+  });
+  await loadCouple(page);
+  await page.getByLabel('Your question').fill('Why does Lender B offer less?');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Running the calculator')).toBeHidden({ timeout: 25_000 });
+  await page.getByRole('button', { name: 'Saved scenarios' }).click();
+  await expect(page.getByRole('dialog').getByText('Nothing saved yet')).toBeHidden();
+  await expect(page.getByRole('dialog').getByRole('listitem')).toHaveCount(1);
+});

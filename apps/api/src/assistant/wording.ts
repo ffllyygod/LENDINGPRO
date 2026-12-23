@@ -1,5 +1,12 @@
 import { Decimal } from 'decimal.js';
-import type { InputChange, InputField, LenderResult, LimitType, ScenarioInputs } from '../contracts.ts';
+import type {
+  InputChange,
+  InputField,
+  LenderResult,
+  LimitType,
+  PayPeriod,
+  ScenarioInputs,
+} from '../contracts.ts';
 
 /** "$5,660.01", or "$935,000" when there are no cents. The sign is left to the sentence. */
 export function money(amount: string | Decimal): string {
@@ -12,6 +19,18 @@ export function money(amount: string | Decimal): string {
 export const wholeMoney = (amount: string) => money(new Decimal(amount).floor());
 
 export const percent = (basisPoints: number) => `${new Decimal(basisPoints).div(100).toFixed()}%`;
+
+/** "Lender A or Lender B" */
+export const either = (items: readonly string[]) =>
+  new Intl.ListFormat('en-AU', { type: 'disjunction' }).format(items);
+
+const PER: Record<PayPeriod, string> = {
+  week: 'a week',
+  fortnight: 'a fortnight',
+  month: 'a month',
+  year: 'a year',
+};
+export const perPeriod = (amount: string, per: PayPeriod) => `${money(amount)} ${PER[per]}`;
 
 export const list = (items: readonly string[]) =>
   new Intl.ListFormat('en-AU', { type: 'conjunction' }).format(items);
@@ -85,6 +104,30 @@ export function limitSentence(result: LenderResult, inputs: ScenarioInputs): str
     `${name} is limited by the monthly budget: ${money(result.surplus)} is left each month, which can repay ` +
     `${wholeMoney(result.servicingLimit)} at its ${percent(result.assessmentRateBp)} test rate over ${years(inputs.termYears)}. ` +
     `DTI would allow ${wholeMoney(result.dtiLimit)}.`
+  );
+}
+
+/** What a lender's monthly budget allows, whether or not it is the limit that applies. */
+export function budgetSentence(result: LenderResult, inputs: ScenarioInputs): string {
+  const surplus = new Decimal(result.surplus);
+  if (surplus.lte(0)) {
+    const short = surplus.isZero() ? 'nothing left each month' : `a shortfall of ${money(surplus)} a month`;
+    return `${result.lenderName} has ${short} after expenses and debts, so its budget supports no loan.`;
+  }
+  return (
+    `${result.lenderName} has ${money(surplus)} left each month, which can repay ${wholeMoney(result.servicingLimit)} ` +
+    `at its ${percent(result.assessmentRateBp)} test rate over ${years(inputs.termYears)}.`
+  );
+}
+
+/** What a lender's debt-to-income limit allows, whether or not it is the one that applies. */
+export function dtiSentence(result: LenderResult, inputs: ScenarioInputs): string {
+  const owed = new Decimal(inputs.loanBalances).isZero()
+    ? ''
+    : ` and ${money(inputs.loanBalances)} already owed`;
+  return (
+    `${result.lenderName} allows total debt of up to ${new Decimal(result.maxDtiMultiple).toFixed()} times gross income. ` +
+    `With ${money(inputs.grossAnnual)} a year${owed}, that leaves ${wholeMoney(result.dtiLimit)}.`
   );
 }
 

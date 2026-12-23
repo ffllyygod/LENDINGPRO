@@ -11,16 +11,19 @@ This section describes the code. Where it differs from the plan below, this sect
 1. One model turn with a forced tool call. The model gets the question, the lender names and the input names. It never gets the client's figures.
 2. Two tools. `calculate_borrowing_power` takes a question type, a topic, lender names and changes. Database keys stay out of the prompt, because a key can differ from the name on screen. `respond_without_numbers` takes only a reason, and the API owns the wording.
 3. A change is a field, an operation and a number from the question. Operations are `set`, `increase_by`, `decrease_by` and the two percentage versions. NestJS does the arithmetic.
-4. `question.ts` reads the numbers in the question without AI. Lender names are hidden first, so "Bank 24" is not read as an amount. `resolve-changes.ts` refuses any proposed number, field or direction that the question does not support, and asks instead. Every number in the question must be used, already be on screen, or be pointed out.
-5. "Paid off the car loan" is calculated, not clarified. It clears repayments and balances and states that it assumes this is the only loan. This was the owner's decision.
+4. `question.ts` reads the numbers in the question without AI. Lender names are hidden first, so "Bank 24" is not read as an amount. `resolve-changes.ts` refuses any proposed number, field or direction that the question does not support, and asks instead. Every number in the question must be used, already be on screen, or be pointed out. An amount must also belong to the detail named beside it, so two amounts cannot be swapped.
+   - Weekly, fortnightly and yearly amounts are converted in the same way as the form, and the answer shows the conversion. "24 months" is a two-year term. "Twice a month" is asked about.
+   - A part of the question that the model leaves out, such as "and no rental income", is asked about.
+   - A divorce, retirement, lost job or one-off bonus is asked about, because the calculator cannot guess the effect on income.
+5. "Paid off the car loan" is calculated, not clarified. It clears repayments and balances and states that it assumes this is the only loan. This was the owner's decision. A payment holiday changes the repayments only.
 6. Paying off a credit card is explained, not calculated, because lenders count the limit.
 7. "What holds them back most?" names each lender's limit, then reruns the calculator with up to five fixed changes and shows every result.
 8. "Can they borrow $1 million?" is answered by comparing that amount with the results. Working backwards to a required income is declined.
 9. Advice is declined by the model, and again by a fixed check if the model misses it.
-10. A reply without a valid tool call is asked for once more, then sent to the next provider, within the same limits.
+10. A reply without a valid tool call is asked for once more, then sent to the next provider, within the same limits. If every other provider is unavailable, one that was only slow is tried again, but never one that reported a rate limit.
 11. Limits are 10 questions a minute per browser, 20 per address and 15 requests a minute per provider. A question has 15 seconds, and each attempt 7.
 
-Evaluation uses [evals.json](evals.json) for the ten questions and [evals-held-out.json](evals-held-out.json) for 26 written before the prompt was tuned. Run `npm run eval` or `npm run eval -- held-out`.
+Evaluation uses [evals.json](evals.json) for the ten questions and [evals-held-out.json](evals-held-out.json) for 26 written before the prompt was tuned. [evals-review.json](evals-review.json) holds 24 that two reviews found answered badly. Its expected amounts come from a separate Python calculator. Run `npm run eval`, and add `-- held-out` or `-- review` for the others.
 
 ## Proposed minimal loop
 

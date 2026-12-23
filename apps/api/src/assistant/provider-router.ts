@@ -19,6 +19,8 @@ export const PROVIDER_REQUESTS_PER_MINUTE = 15;
 const THROTTLED_WAIT_MS = 60_000;
 const TRANSIENT_WAIT_MS = 30_000;
 const MIN_USEFUL_MS = 500;
+/** Models usually answer within three seconds, so a last try needs at least that long. */
+const LAST_RESORT_MS = 3_000;
 const KNOWN_TOOLS: readonly string[] = [CALCULATE, RESPOND];
 
 interface Slot {
@@ -34,6 +36,8 @@ interface Provider {
   slots: Slot[];
   /** When it may be tried again. Infinity means not until a restart. */
   restingUntil: number;
+  /** It rests only because it was slow or had a hiccup, and set no time to come back. */
+  isMerelySlow: boolean;
   /** After a rest, one question tests the provider while others skip it. */
   probing: boolean;
 }
@@ -89,7 +93,7 @@ export class ProviderRouter {
         .map((apiKey, index) => ({ alias: `${alias}${index + 1}`, apiKey, rejected: false }))
         .filter((slot): slot is Slot => slot.apiKey !== undefined)
         .filter((slot, index, all) => all.findIndex((other) => other.apiKey === slot.apiKey) === index);
-      return { name, model, slots, restingUntil: 0, probing: false };
+      return { name, model, slots, restingUntil: 0, isMerelySlow: false, probing: false };
     });
   }
 
@@ -102,8 +106,9 @@ export class ProviderRouter {
     let timedOut = false;
     let unusable = 0;
 
-    for (const provider of this.providers) {
-      const isProbe = this.claim(provider);
+    for (const { provider, isLastResort } of this.route()) {
+      if (isLastResort && deadline - Date.now() < LAST_RESORT_MS) break;
+      const isProbe = isLastResort ? false : this.claim(provider);
       if (isProbe === null) continue;
       try {
         const slots = provider.slots.filter((slot) => !slot.rejected);
@@ -131,7 +136,7 @@ export class ProviderRouter {
             continue;
           }
           // Another question may have been told to wait in the meantime, so only a probe ends a rest.
-          if (isProbe) provider.restingUntil = 0;
+          if (isProbe || isLastResort) provider.restingUntil = 0;
           return { ...outcome, provider: provider.name, attempts };
         }
       } finally {
@@ -140,6 +145,18 @@ export class ProviderRouter {
     }
     if (unusable > 0) throw new NoUsableReply();
     throw new NoProviderAvailable(timedOut || deadline - Date.now() < MIN_USEFUL_MS);
+  }
+
+  /**
+   * Every provider in order, then any that is resting only because it was slow.
+   * Resting is meant to favour a healthy provider. When there is none, one slow
+   * reply must not switch the assistant off for everyone.
+   */
+  private *route(): Generator<{ provider: Provider; isLastResort: boolean }> {
+    for (const provider of this.providers) yield { provider, isLastResort: false };
+    for (const provider of this.providers) {
+      if (provider.isMerelySlow && Date.now() < provider.restingUntil) yield { provider, isLastResort: true };
+    }
   }
 
   /** Returns null when the provider should be skipped, or whether this question is its test. */
@@ -153,6 +170,9 @@ export class ProviderRouter {
 
   private recordFailure(provider: Provider, slot: Slot, { kind, retryAfterMs }: ProviderFailure): void {
     const rest = (ms: number) => (provider.restingUntil = Math.max(provider.restingUntil, Date.now() + ms));
+    if (kind !== 'credential') {
+      provider.isMerelySlow = (kind === 'timeout' || kind === 'transient') && retryAfterMs === null;
+    }
     switch (kind) {
       case 'credential':
         slot.rejected = true;

@@ -103,13 +103,25 @@ export const FIELD_LABELS = Object.fromEntries([
   ...FIELD_GROUPS.flatMap((group) => group.fields.map((field) => [field.name, field.label])),
 ]) as Record<FieldName, string>;
 
+/** Commas or spaces in the usual places: "1,250,000", or "12,50,000" as in India. */
+const GROUPED = /^\d{1,3}(?:([, ])\d{3})(?:\1\d{3})*(?:\.\d*)?$|^\d{1,2}(?:,\d{2})+,\d{3}(?:\.\d*)?$/;
+
 /**
- * Removes the symbols people type in amounts. "4500,50" keeps its comma: it is
- * probably a decimal point, and dropping it would make the amount 100 times larger.
+ * Removes the symbols people type in amounts, but only where the meaning is
+ * certain. "650,50" keeps its comma: it is probably a decimal point, and
+ * dropping it would make the amount 100 times larger.
  */
 export function clean(text: string): string {
-  const plain = text.replace(/[$\s]/g, '');
-  return /^\d{4,},\d{1,2}$/.test(plain) ? plain : plain.replaceAll(',', '');
+  const plain = text.trim().replace(/^\$\s*/, '');
+  return GROUPED.test(plain) ? plain.replace(/[, ]/g, '') : plain;
+}
+
+/** "0650.50" and "650.5" are the same amount, and the API answers with the second. */
+function canonical(text: string): string {
+  const match = /^(\d+)(?:\.(\d*))?$/.exec(text);
+  if (!match) return text;
+  const cents = (match[2] ?? '').replace(/0+$/, '');
+  return match[1]!.replace(/^0+(?=\d)/, '') + (cents && `.${cents}`);
 }
 
 /** 12800 becomes "12,800". Text that is not a plain amount is left as typed. */
@@ -137,7 +149,7 @@ export function toRequest(draft: Draft): Record<string, unknown> {
   const request: Record<string, string | number> = { applicantType: draft.applicantType };
   const enteredAs: Partial<Record<PeriodField, { amount: string; per: PayPeriod }>> = {};
   for (const { name, money: isMoney } of FIELD_GROUPS.flatMap((group) => group.fields)) {
-    const text = clean(draft[name]);
+    const text = isMoney ? clean(draft[name]) : draft[name].trim();
     if (hasPeriod(name) && draft.per[name] !== COUNTED_PER[name]) {
       enteredAs[name] = { amount: text, per: draft.per[name] };
     } else {
@@ -147,9 +159,14 @@ export function toRequest(draft: Draft): Record<string, unknown> {
   return Object.keys(enteredAs).length > 0 ? { ...request, enteredAs } : request;
 }
 
-/** True when both drafts would send the same request, however they were typed. */
-export const sameDraft = (a: Draft, b: Draft) =>
-  JSON.stringify(toRequest(a)) === JSON.stringify(toRequest(b));
+/** True when both drafts mean the same amounts, however they were typed. */
+export function sameDraft(a: Draft, b: Draft): boolean {
+  if (a.applicantType !== b.applicantType) return false;
+  return FIELD_GROUPS.flatMap((group) => group.fields).every(({ name, money: isMoney }) => {
+    const meaning = (draft: Draft) => canonical(isMoney ? clean(draft[name]) : draft[name].trim());
+    return meaning(a) === meaning(b) && (!hasPeriod(name) || a.per[name] === b.per[name]);
+  });
+}
 
 /**
  * Catches the two everyday slips at once, without waiting for the server.
@@ -159,7 +176,7 @@ export function quickErrors(draft: Draft): FieldError[] {
   const errors: FieldError[] = [];
   if (draft.applicantType === '') errors.push({ path: 'applicantType', message: 'Choose single or couple' });
   for (const { name, label, money: isMoney } of FIELD_GROUPS.flatMap((group) => group.fields)) {
-    const text = clean(draft[name]);
+    const text = isMoney ? clean(draft[name]) : draft[name].trim();
     if (text === '') {
       const orZero = name === 'termYears' ? '' : ', or 0 if there is none';
       errors.push({ path: name, message: `Enter ${label.toLowerCase()}${orZero}` });

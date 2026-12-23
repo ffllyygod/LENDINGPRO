@@ -78,7 +78,10 @@ export function Comparison({ calculation, headingRef }: Props) {
           <span className="block text-lg text-white/80">
             {hasLeader ? 'This client could borrow up to' : 'This client could borrow'}
           </span>
-          <span className="mt-1 block text-5xl font-bold tracking-tight sm:text-6xl">
+          {/* Billions would not fit on a phone at the usual size. */}
+          <span
+            className={`mt-1 block font-bold tracking-tight sm:text-6xl ${formatMoney(highestMaximum).length > 11 ? 'text-[2rem]' : 'text-5xl'}`}
+          >
             {formatMoney(highestMaximum)}
           </span>
         </h2>

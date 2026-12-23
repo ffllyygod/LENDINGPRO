@@ -51,8 +51,8 @@ export function Working({ result, inputs }: { result: LenderResult; inputs: Scen
       <Part title="Debt-to-income (DTI)">
         <Row
           label="Loan this allows"
-          note={`${formatMoney(inputs.grossAnnual)} a year × ${result.maxDtiMultiple}, less ${formatMoney(inputs.loanBalances)} already owed`}
-          amount={formatCents(result.dtiLimitRaw)}
+          note={`${formatMoney(inputs.grossAnnual)} a year × ${result.maxDtiMultiple}, less ${formatMoney(inputs.loanBalances)} already owed${result.dtiLimitRaw.startsWith('-') ? `. That is ${formatMoney(result.dtiLimitRaw.slice(1))} over this limit` : ''}`}
+          amount={formatCents(result.dtiLimit)}
           strong={result.limit === 'dti' || result.limitsTied}
         />
       </Part>

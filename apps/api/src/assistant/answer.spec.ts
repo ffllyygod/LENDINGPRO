@@ -6,6 +6,7 @@ import type { CalculationResponse, ScenarioInputs } from '../contracts.ts';
 import { clarify, constraints, explain, whatIf } from './answer.ts';
 import { numberMentions } from './question.ts';
 import { listChanges } from './resolve-changes.ts';
+import type { Topic } from './tools.ts';
 
 const calculate = (inputs: ScenarioInputs): CalculationResponse => ({
   inputs,
@@ -42,11 +43,31 @@ describe('explain', () => {
     );
   });
 
+  it.each<[Topic, string, RegExp]>([
+    ['monthly_budget', 'A', /^Lender A has \$8,120 left each month/],
+    ['debt_to_income', 'B', /^Lender B allows total debt of up to 7 times gross income/],
+    ['interest_rate', 'A', /^Lender A charges 6\.09%/],
+  ])('starts with the figure that was asked for: %s', (topic, key, expected) => {
+    expect(explain(calculate(CASE_2), [key], topic).answer[0]).toMatch(expected);
+  });
+
+  it('names the lowest rate when no lender is named', () => {
+    expect(explain(calculate(CASE_2), undefined, 'interest_rate').answer[0]).toBe(
+      'Lender B charges the lowest interest rate, 5.89%.',
+    );
+  });
+
+  it('says why lenders with different limits differ', () => {
+    expect(explain(calculate(CASE_2), ['B', 'C']).answer.join(' ')).toContain(
+      'Lender C is ahead because its lower limit is higher: $935,000 from debt-to-income (DTI), against $926,297 from the monthly budget at Lender B.',
+    );
+  });
+
   it('answers about one part of the result', () => {
-    expect(explain(calculate(CASE_2), ['B'], 'living_expenses').answer[1]).toBe(
+    expect(explain(calculate(CASE_2), ['B'], 'living_expenses').answer[0]).toBe(
       'Lender B uses its own minimum of $6,000 a month, because the declared $4,500 is lower.',
     );
-    expect(explain(calculate(CASE_2), ['A'], 'monthly_repayment').answer[1]).toBe(
+    expect(explain(calculate(CASE_2), ['A'], 'monthly_repayment').answer[0]).toBe(
       'Lender A: $5,660.01 a month to repay $935,000 over 30 years at its 6.09% rate.',
     );
   });
@@ -59,6 +80,12 @@ describe('amounts at the edges', () => {
     expect(goal('1000000')).toBe('$1,000,000 is $65,000 more than any lender would offer.');
     expect(goal('930000')).toBe('$930,000 is within the estimate from Lender A and Lender C.');
     expect(goal('930000', ['B'])).toBe('$930,000 is $4,000 more than Lender B would offer.');
+  });
+
+  it('compares a goal with the named lenders only', () => {
+    const { answer } = explain(calculate(CASE_1), ['A', 'B'], 'result', new Decimal(600000));
+    expect(answer[0]).toBe('$600,000 is $21,000 more than Lender A or Lender B would offer.');
+    expect(answer[1]).toContain('Lender C offers the most, $607,000.');
   });
 
   it('does not blame loans when there is no gross income', () => {

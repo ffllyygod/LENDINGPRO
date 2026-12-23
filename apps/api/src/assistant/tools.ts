@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 /** Increase when the prompt or a tool definition changes. It is logged with every call. */
-export const PROMPT_VERSION = 'ask-3';
+export const PROMPT_VERSION = 'ask-4';
 
 export const CALCULATE = 'calculate_borrowing_power';
 export const RESPOND = 'respond_without_numbers';
@@ -44,7 +44,8 @@ export type Topic = (typeof TOPICS)[number];
 const change = z.strictObject({
   field: z.enum(NUMERIC_FIELDS),
   operation: z.enum(OPERATIONS),
-  value: z.number().min(0).max(999_999_999.99).describe('The number exactly as the question states it'),
+  // No range here: a question about -500 or $99 trillion needs a clear answer, not a rejected call.
+  value: z.number().describe('The number exactly as the question states it'),
 });
 
 /** Models often send null for an optional argument, which means the same as leaving it out. */
@@ -149,11 +150,14 @@ Decide in this order:
 
 Rules for changes:
 - Copy each number from the question. Never calculate a new one.
+- Ignore the period: "$600 a week" is 600 and "24 months" is 24. The calculator converts them.
 - "to 8,000" or "were 8,000" is set. "by 8,000", "8,000 more" or "an extra 8,000" is increase_by. "8,000 less" is decrease_by.
 - Percentages use the percent operations: "up 15%" is increase_by_percent with 15. "Halve" is decrease_by_percent with 50.
 - A new or extra loan or card adds to what they have, so it is increase_by.
 - "No rental income" is rentMonthly set to 0. "Close the cards" is cardLimits set to 0.
 - "One more child" is dependants increase_by 1.
+- Applying alone, or a divorce or separation, is applicant_type: single. Applying with a partner is couple.
+- Selling the investment property is rentMonthly set to 0.
 - Fully paying off or clearing a loan is pay_off_existing_loans: true, with no entry in changes.
 - Include every change the question asks for, and nothing else.
 

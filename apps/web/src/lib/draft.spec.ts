@@ -31,10 +31,15 @@ describe('draft', () => {
   it.each([
     ['1234567.5', '1,234,567.5'],
     ['1,00,000', '100,000'],
+    ['12 800', '12,800'],
     ['0', '0'],
     ['12a', '12a'],
     ['4500,50', '4500,50'],
-    ['12,80', '1,280'],
+    ['12,80', '12,80'],
+    ['650,50', '650,50'],
+    ['1,250.50', '1,250.50'],
+    ['$12,800.00', '12,800.00'],
+    ['1,250,5', '1,250,5'],
     ['-5', '-5'],
     ['', ''],
   ])('groups %j as %j', (typed, shown) => {
@@ -44,6 +49,21 @@ describe('draft', () => {
   it('ignores formatting when comparing drafts', () => {
     expect(sameDraft(couple, { ...couple, netMonthly: '12800' })).toBe(true);
     expect(sameDraft(couple, { ...couple, netMonthly: '12801' })).toBe(false);
+  });
+
+  // The API answers "12800.00" with "12800". Comparing the text locked Save, Ask and Print.
+  it.each(['$12,800.00', '12800.0', '012800', '12,800.', '+12800'])('treats %j as 12800', (netMonthly) => {
+    expect(sameDraft(couple, { ...couple, netMonthly })).toBe(!netMonthly.startsWith('+'));
+  });
+
+  it('compares cents, zeros and other pay periods by value', () => {
+    const per = { ...couple.per, livingMonthly: 'week' as const };
+    const weekly = { ...couple, livingMonthly: '1000.5', per };
+    expect(sameDraft(weekly, { ...weekly, livingMonthly: '1,000.50' })).toBe(true);
+    expect(sameDraft(weekly, { ...weekly, livingMonthly: '1,000.51' })).toBe(false);
+    expect(sameDraft({ ...couple, rentMonthly: '0' }, { ...couple, rentMonthly: '0.00' })).toBe(true);
+    expect(sameDraft({ ...couple, rentMonthly: '0' }, { ...couple, rentMonthly: '' })).toBe(false);
+    expect(sameDraft({ ...couple, dependants: '2' }, { ...couple, dependants: '02' })).toBe(true);
   });
 
   describe('another pay period', () => {
@@ -92,6 +112,18 @@ describe('draft', () => {
     expect(quickErrors({ ...couple, livingMonthly: '4500,50' }).map((error) => error.path)).toEqual([
       'livingMonthly',
     ]);
+  });
+
+  it.each<[keyof typeof FIELD_LABELS, string]>([
+    ['repaymentsMonthly', '650,50'],
+    ['netMonthly', '12,80'],
+    ['netMonthly', '1,2800'],
+    ['netMonthly', '12 $800'],
+    ['dependants', '1,5'],
+    ['dependants', '$2'],
+    ['termYears', '2,5'],
+  ])('questions %s typed as %j, which could mean two amounts', (field, typed) => {
+    expect(quickErrors({ ...couple, [field]: typed }).map((error) => error.path)).toEqual([field]);
   });
 
   it('accepts every sample', () => {

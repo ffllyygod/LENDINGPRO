@@ -233,6 +233,36 @@ describe('resting a provider', () => {
     expect(await next(3_600_000)).toEqual(['OR1']);
   });
 
+  // Seen while testing: the backup had used its free allowance, so one slow reply
+  // switched the assistant off for 30 seconds.
+  it('tries a slow provider again when no other can answer', async () => {
+    const quota = status(429, {}, 'free-models-per-day');
+    let slow = true;
+    replies = { OR1: quota, NV1: () => (slow ? new Promise<Response>(() => undefined) : ok()) };
+    const router = new ProviderRouter(config());
+    const first = ask(router);
+    await vi.advanceTimersByTimeAsync(6_900);
+    slow = false;
+    await vi.advanceTimersByTimeAsync(200);
+    expect(await first).toMatchObject({ provider: 'nvidia', attempts: 3 });
+    expect(calls).toEqual(['NV1', 'OR1', 'NV1']);
+    expect(await callsDuring(() => ask(router))).toEqual(['NV1']);
+  });
+
+  it('prefers a healthy backup to a slow provider', async () => {
+    replies = { NV1: status(503) };
+    const router = new ProviderRouter(config());
+    expect(await callsDuring(() => ask(router))).toEqual(['NV1', 'OR1']);
+    expect(await callsDuring(() => ask(router))).toEqual(['OR1']);
+  });
+
+  it('never uses the last resort to get around a limit or a requested wait', async () => {
+    replies = { NV1: status(429), OR1: status(503, { 'retry-after': '40' }) };
+    const router = new ProviderRouter(config());
+    expect(await callsDuring(() => ask(router))).toEqual(['NV1', 'OR1']);
+    expect(await callsDuring(() => ask(router))).toEqual([]);
+  });
+
   it('sends one test question after a rest while others skip the provider', async () => {
     replies = { NV1: status(503) };
     const router = new ProviderRouter(config());
