@@ -125,7 +125,7 @@ describe('POST /api/assistant/questions', () => {
     await prisma.lender.create({ data: { ...rule, key: 'D', name: 'Lender D', sortOrder: 99 } });
     try {
       const calculated = await request(app.getHttpServer()).post('/api/calculations').send(CASE_2);
-      respondWith(() => modelCalls(calculate({ question_type: 'explain_result', lenders: ['D'] })));
+      respondWith(() => modelCalls(calculate({ question_type: 'explain_result', lenders: ['Lender D'] })));
       const response = await ask('Why does Lender D offer this?', {
         body: { rulesVersion: (calculated.body as CalculationResponse).rulesVersion },
       });
@@ -138,6 +138,42 @@ describe('POST /api/assistant/questions', () => {
     } finally {
       await prisma.lender.delete({ where: { key: 'D' } });
     }
+  });
+
+  describe('with renamed lenders', () => {
+    const rename = (key: string, name: string) => prisma.lender.update({ where: { key }, data: { name } });
+    const askNow = async (question: string) => {
+      const calculated = await request(app.getHttpServer()).post('/api/calculations').send(CASE_2);
+      const version = (calculated.body as CalculationResponse).rulesVersion;
+      return (await ask(question, { body: { rulesVersion: version } })).body as AskResponse;
+    };
+    afterEach(async () => {
+      await prisma.lender.deleteMany();
+      seed();
+    });
+
+    it('goes by the name on screen, even when internal keys are swapped', async () => {
+      await rename('A', 'Lender X');
+      await rename('B', 'Lender A');
+      await rename('A', 'Lender B');
+      respondWith(() => modelCalls(calculate({ question_type: 'explain_result', lenders: ['Lender B'] })));
+      const { answer } = await askNow('Why is Lender B lower?');
+      // The lender now called B has A's rules, so DTI limits it.
+      expect(answer.join(' ')).toMatch(/Lender B is limited by debt-to-income \(DTI\): 6 times/);
+      expect(sent[0]!.body).not.toMatch(/\(key /);
+    });
+
+    it('does not read a lender name as an unknown lender or an amount', async () => {
+      await rename('A', 'Bank 24');
+      await rename('B', 'Lender B Plus');
+      respondWith(() =>
+        modelCalls(calculate({ question_type: 'explain_result', lenders: ['Lender B Plus'] })),
+      );
+      expect((await askNow('Why is Lender B Plus lower?')).kind).toBe('explain');
+      const changes = [{ field: 'cardLimits', operation: 'set', value: 5000 }];
+      respondWith(() => modelCalls(calculate({ question_type: 'test_change', changes })));
+      expect((await askNow('What if card limits dropped to $5,000 for Bank 24?')).kind).toBe('what_if');
+    });
   });
 });
 

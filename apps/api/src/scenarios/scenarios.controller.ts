@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  HttpStatus,
   Inject,
   Param,
   ParseUUIDPipe,
@@ -12,7 +13,10 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
+import { ApiException } from '../common/api-exception.ts';
+import { clientAddress } from '../common/client-address.ts';
 import { OriginGuard } from '../common/origin.guard.ts';
+import { RateLimit } from '../common/rate-limit.ts';
 import { currentOwner, ensureOwner } from '../common/session.ts';
 import { ZodPipe } from '../common/zod.pipe.ts';
 import { APP_CONFIG, type AppConfig } from '../config.ts';
@@ -26,11 +30,16 @@ import { saveScenarioSchema, updateScenarioSchema } from './scenario.schema.ts';
 import { scenarioNotFound } from './scenario-not-found.ts';
 import { ScenarioService } from './scenario.service.ts';
 
+/** Slows a script that would fill the free database. */
+export const SAVES_PER_MINUTE = 30;
+
 const ScenarioId = () => Param('id', new ParseUUIDPipe({ exceptionFactory: scenarioNotFound }));
 
 @Controller('scenarios')
 @UseGuards(OriginGuard)
 export class ScenariosController {
+  private readonly saves = new RateLimit(SAVES_PER_MINUTE);
+
   constructor(
     private readonly scenarios: ScenarioService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
@@ -53,6 +62,12 @@ export class ScenariosController {
     @Res({ passthrough: true }) response: Response,
     @Body(new ZodPipe(saveScenarioSchema)) body: SaveScenarioRequest,
   ): Promise<SavedScenario> {
+    if (this.saves.take(clientAddress(request)) > 0) {
+      throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, {
+        code: 'too_many_saves',
+        message: 'That\u2019s a lot of saves at once. Wait a minute, then try again.',
+      });
+    }
     return this.scenarios.create(ensureOwner(request, response, this.config.NODE_ENV === 'production'), body);
   }
 

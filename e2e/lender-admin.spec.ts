@@ -44,6 +44,10 @@ test('refuses a wrong password and keeps editing locked', async ({ page }) => {
   await page.getByLabel('Admin password').fill('not-the-password');
   await page.keyboard.press('Enter');
   await expect(page.getByText('That password is not right.')).toBeVisible();
+  // A character no password can have. The browser would refuse to send it.
+  await page.getByLabel('Admin password').fill('pass\u2019word');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('That password is not right.')).toBeVisible();
   await expect(page.getByRole('button', { name: /Edit|Remove|Add/ })).toHaveCount(0);
 });
 
@@ -73,6 +77,34 @@ test('edits a lender and points at a mistake', async ({ page }) => {
   await page.getByRole('button', { name: 'Save lender' }).click();
   await expect(page.getByText('Lender B is saved. New calculations use these rules.')).toBeVisible();
 });
+
+for (const [what, change, message] of [
+  ['shows the newer version', { interestRateBp: 777 }, /Someone else changed Lender A/],
+  ['closes the form', null, /Someone else removed Lender A/],
+] as const) {
+  test(`${what} when someone else got there first`, async ({ page }) => {
+    await openAdmin(page);
+    await page.getByRole('button', { name: 'Edit Lender A' }).click();
+    await page.getByLabel('Safety buffer').fill('2.5');
+    await page.route('**/api/lenders/A', (route) =>
+      route.fulfill({ status: 409, json: { code: 'rules_changed', message: 'Lender rules have changed.' } }),
+    );
+    await page.route('**/api/lenders', async (route) => {
+      const { rules, ...rest } = (await (await route.fetch()).json()) as LenderRules;
+      const [first, ...others] = rules;
+      const latest = change ? [{ ...first!, ...change }, ...others] : others;
+      return route.fulfill({ json: { ...rest, rules: latest, canEdit: true } });
+    });
+    await page.getByRole('button', { name: 'Save lender' }).click();
+    await expect(page.getByRole('alert').filter({ hasText: message })).toBeInViewport();
+    if (change) {
+      await expect(page.getByLabel('Interest rate')).toHaveValue('7.77');
+      await expect(page.getByLabel('Safety buffer')).toHaveValue('3');
+    } else {
+      await expect(page.getByRole('button', { name: 'Add a lender' })).toBeVisible();
+    }
+  });
+}
 
 test('locks again after a reload', async ({ page }) => {
   await openAdmin(page);

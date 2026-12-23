@@ -20,9 +20,9 @@ const envSchema = z.object({
 
   // Optional too. Without it, nobody can change lender rules through the app.
   ADMIN_PASSWORD: optionalSecret.refine(
-    (value) => value === undefined || /^[\x21-\x7e]{16,128}$/.test(value),
+    (value) => value === undefined || /^[\x20-\x7e]{8,128}$/.test(value),
     {
-      error: 'must be 16 to 128 letters, numbers or symbols, without spaces',
+      error: 'must be 8 to 128 plain letters, numbers, symbols or spaces',
     },
   ),
 

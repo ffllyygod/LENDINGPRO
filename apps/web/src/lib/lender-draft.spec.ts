@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { toLenderDraft, toLenderRequest } from './lender-draft';
+import { afterConflict, toLenderDraft, toLenderRequest } from './lender-draft';
 
 const RULE = {
   key: 'B',
@@ -44,5 +44,31 @@ describe('lender form', () => {
       minPerDependant: '1000',
       maxDtiMultiple: '7',
     });
+  });
+
+  it('never drops a comma from a percentage or a multiple, because it could be a decimal point', () => {
+    const draft = { ...toLenderDraft(RULE), interestRate: '6,1', maxDtiMultiple: '6,5' };
+    expect(toLenderRequest(draft, 'v1')).toMatchObject({ interestRate: '6,1', maxDtiMultiple: '6,5' });
+  });
+});
+
+describe('when someone else changed the rules first', () => {
+  const editing = { original: RULE, draft: { ...toLenderDraft(RULE), buffer: '2.5' } };
+
+  it('shows their version of the same lender', () => {
+    const theirs = { ...RULE, interestRateBp: 777 };
+    const next = afterConflict(editing, [theirs]);
+    expect(next.editing).toEqual({ original: theirs, draft: toLenderDraft(theirs) });
+    expect(next.message).toContain('Someone else changed Lender B');
+  });
+
+  it('closes the form when the lender is gone', () => {
+    expect(afterConflict(editing, [])).toEqual({ editing: null, message: 'Someone else removed Lender B.' });
+  });
+
+  it('keeps what was typed when only another lender changed', () => {
+    expect(afterConflict(editing, [RULE, { ...RULE, key: 'C' }])).toEqual({ editing, message: null });
+    const adding = { original: null, draft: editing.draft };
+    expect(afterConflict(adding, [])).toEqual({ editing: adding, message: null });
   });
 });

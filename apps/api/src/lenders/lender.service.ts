@@ -80,20 +80,30 @@ export class LenderService {
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
       );
     } catch (error) {
-      const lostTheRace =
-        error instanceof Prisma.PrismaClientKnownRequestError && ['P2034', 'P2002'].includes(error.code);
-      throw lostTheRace ? changedMeanwhile() : error;
+      throw lostTheRace(error) ? changedMeanwhile() : error;
     }
     this.logger.log(JSON.stringify({ event: 'lender_rules', action, lender }));
     return this.list();
   }
 }
 
+/**
+ * Prisma reports a lost race in two ways. A failed query has a Prisma code. A
+ * failed commit has only the PostgreSQL code, 40001, inside the driver's error.
+ */
+function lostTheRace(error: unknown): boolean {
+  if (error instanceof Prisma.PrismaClientKnownRequestError) return ['P2034', 'P2002'].includes(error.code);
+  const cause = error instanceof Error ? error.cause : null;
+  return (
+    typeof cause === 'object' && cause !== null && 'originalCode' in cause && cause.originalCode === '40001'
+  );
+}
+
 const conflict = (code: string, message: string) => new ApiException(HttpStatus.CONFLICT, { code, message });
 const changedMeanwhile = () =>
   conflict(
     'rules_changed',
-    'Someone else changed the rules. The latest ones are shown now, so check and save again.',
+    'Lender rules have changed since you opened this page. Check them, then try again.',
   );
 
 function requireLender(key: string, rules: RuleSet['rules']): void {

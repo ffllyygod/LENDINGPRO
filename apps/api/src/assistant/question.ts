@@ -155,6 +155,22 @@ export function numberMentions(question: string): NumberMention[] {
   return mentions;
 }
 
+/**
+ * Replaces lender names with "the bank", so that the 24 in "Bank 24" is not read
+ * as an amount. Longer names go first, because one name can contain another.
+ */
+export function hideLenderNames(question: string, names: readonly string[]): string {
+  const patterns = names
+    .filter((name) => name.length > 2) // a lender called "A" would match the word "a"
+    .sort((a, b) => b.length - a.length)
+    .map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  if (patterns.length === 0) return question;
+  return question.replace(
+    new RegExp(`(?<![\\p{L}\\p{N}])(?:${patterns.join('|')})(?![\\p{L}\\p{N}])`, 'giu'),
+    'the bank',
+  );
+}
+
 const LOAN = /\b(?:loans?|debts?|car|mortgage|hecs|help debt)\b/i;
 const CLEARED =
   /\b(?:pa(?:y|ys|id|ying)\b.{0,40}?\b(?:off|out)|clear(?:s|ed|ing)?|settle[ds]?|eliminate[ds]?|get(?:ting)? rid of|got rid of|remove[ds]?|gone|finish(?:ed)?|without|no longer|no|zero|nothing)\b/i;

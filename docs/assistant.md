@@ -9,9 +9,9 @@ Follow [A3 provider routing](providers.md) on every route. The owner requires fr
 This section describes the code. Where it differs from the plan below, this section is right.
 
 1. One model turn with a forced tool call. The model gets the question, the lender names and the input names. It never gets the client's figures.
-2. Two tools. `calculate_borrowing_power` takes a question type, a topic, lender keys and changes. `respond_without_numbers` takes only a reason, and the API owns the wording.
+2. Two tools. `calculate_borrowing_power` takes a question type, a topic, lender names and changes. Database keys stay out of the prompt, because a key can differ from the name on screen. `respond_without_numbers` takes only a reason, and the API owns the wording.
 3. A change is a field, an operation and a number from the question. Operations are `set`, `increase_by`, `decrease_by` and the two percentage versions. NestJS does the arithmetic.
-4. `question.ts` reads the numbers in the question without AI. `resolve-changes.ts` refuses any proposed number, field or direction that the question does not support, and asks instead. Every number in the question must be used, already be on screen, or be pointed out.
+4. `question.ts` reads the numbers in the question without AI. Lender names are hidden first, so "Bank 24" is not read as an amount. `resolve-changes.ts` refuses any proposed number, field or direction that the question does not support, and asks instead. Every number in the question must be used, already be on screen, or be pointed out.
 5. "Paid off the car loan" is calculated, not clarified. It clears repayments and balances and states that it assumes this is the only loan. This was the owner's decision.
 6. Paying off a credit card is explained, not calculated, because lenders count the limit.
 7. "What holds them back most?" names each lender's limit, then reruns the calculator with up to five fixed changes and shows every result.

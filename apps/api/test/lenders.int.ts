@@ -2,7 +2,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Logger } from '@nestjs/common';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { WRONG_PASSWORDS_PER_MINUTE } from '../src/lenders/admin.guard.ts';
+import { WRONG_PASSWORDS_OVERALL, WRONG_PASSWORDS_PER_MINUTE } from '../src/lenders/admin.guard.ts';
 import type { ApiError, CalculationResponse, LenderRules } from '../src/contracts.ts';
 import type { PrismaService } from '../src/prisma/prisma.service.ts';
 import { createApp, seed } from './app.ts';
@@ -108,6 +108,21 @@ describe('changing lender rules', () => {
     expect(codeOf(both.find((response) => response.status === 409)!)).toBe('rules_changed');
   });
 
+  it('gives a clear conflict when two different lenders change at once', async () => {
+    const outcomes = new Set<string>();
+    for (let round = 0; round < 25; round++) {
+      const { rulesVersion } = await current();
+      const both = await Promise.all(
+        ['A', 'B'].map((key) =>
+          send('put', `/${key}`, { ...NEW_LENDER, name: `${key} ${round}`, rulesVersion }),
+        ),
+      );
+      for (const response of both) outcomes.add(`${response.status} ${codeOf(response) ?? 'saved'}`);
+      expect(both.filter((response) => response.status === 200)).toHaveLength(1);
+    }
+    expect([...outcomes].sort()).toEqual(['200 saved', '409 rules_changed']);
+  });
+
   it('refuses two lenders with one name, and removing the last lender', async () => {
     const { rulesVersion } = await current();
     const duplicate = await send('post', '', { ...NEW_LENDER, name: 'lender a', rulesVersion }).expect(400);
@@ -179,12 +194,45 @@ describe('protection', () => {
   });
 
   it('slows down guessing, even once the guess is right', async () => {
-    const address = '192.0.2.1';
-    for (let i = 0; i < WRONG_PASSWORDS_PER_MINUTE; i++) {
-      await send('post', '/unlock', {}, { password: `guess-${i}`, address }).expect(401);
+    const { app: ownApp } = await createApp(); // the overall count is shared by every test in one app
+    const guess = (address: string, password: string) =>
+      send('post', '/unlock', {}, { address, password, server: ownApp });
+    try {
+      for (let i = 0; i < WRONG_PASSWORDS_PER_MINUTE; i++) await guess('192.0.2.1', `guess-${i}`).expect(401);
+      expect(codeOf(await guess('192.0.2.1', PASSWORD).expect(429))).toBe('too_many_attempts');
+      await guess('192.0.2.2', PASSWORD).expect(200);
+    } finally {
+      await ownApp.close();
     }
-    expect(codeOf(await send('post', '/unlock', {}, { address }).expect(429))).toBe('too_many_attempts');
-    await send('post', '/unlock', {}, { address: '192.0.2.2' }).expect(200);
+  });
+
+  it('slows down guessing from many addresses', async () => {
+    const { app: ownApp } = await createApp();
+    const guess = (address: string, password: string) =>
+      send('post', '/unlock', {}, { address, password, server: ownApp });
+    try {
+      for (let i = 0; i < WRONG_PASSWORDS_OVERALL; i++) await guess(`10.0.0.${i}`, 'wrong').expect(401);
+      expect(codeOf(await guess('10.0.1.1', PASSWORD).expect(429))).toBe('too_many_attempts');
+    } finally {
+      await ownApp.close();
+    }
+  });
+
+  it.each(['short 1', 'password\u2019s', 'x'.repeat(129)])(
+    'refuses to start with the password "%s"',
+    async (bad) => {
+      vi.stubEnv('ADMIN_PASSWORD', bad);
+      await expect(createApp()).rejects.toThrow('ADMIN_PASSWORD: must be 8 to 128');
+      vi.unstubAllEnvs();
+    },
+  );
+
+  it('accepts a password of eight characters, spaces included', async () => {
+    vi.stubEnv('ADMIN_PASSWORD', 'ab cd 12');
+    const { app: ownApp } = await createApp();
+    vi.unstubAllEnvs();
+    await send('post', '/unlock', {}, { password: 'ab cd 12', server: ownApp }).expect(200);
+    await ownApp.close();
   });
 
   it('is off when no password is configured', async () => {

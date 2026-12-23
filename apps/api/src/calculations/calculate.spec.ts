@@ -172,6 +172,16 @@ describe('rounding', () => {
     });
   });
 
+  it('never shows a DTI limit that contradicts the maximum', () => {
+    // 15,639.81 x 6.33 = 98,999.9973, so the maximum is $98,000 and not $99,000.
+    const rule = { ...RULES.A, maxDtiMultiple: '6.33' };
+    expect(run(rule, CASE_1, { grossAnnual: '15639.81' })).toMatchObject({
+      maximum: '98000.00',
+      dtiLimit: '98999.99',
+      dtiLimitRaw: '98999.99',
+    });
+  });
+
   it('keeps an exact thousand', () => {
     const changes = { grossAnnual: '100000', loanBalances: '100000' };
     expect(run(RULES.A, CASE_1, changes)).toMatchObject({ maximum: '500000.00', limit: 'dti' });

@@ -74,7 +74,14 @@ export const FIELD_LABELS = Object.fromEntries([
   ...FIELD_GROUPS.flatMap((group) => group.fields.map((field) => [field.name, field.label])),
 ]) as Record<FieldName, string>;
 
-const clean = (text: string) => text.replace(/[$,\s]/g, '');
+/**
+ * Removes the symbols people type in amounts. "4500,50" keeps its comma: it is
+ * probably a decimal point, and dropping it would make the amount 100 times larger.
+ */
+export function clean(text: string): string {
+  const plain = text.replace(/[$\s]/g, '');
+  return /^\d{4,},\d{1,2}$/.test(plain) ? plain : plain.replaceAll(',', '');
+}
 
 /** 12800 becomes "12,800". Text that is not a plain amount is left as typed. */
 export function groupThousands(text: string): string {

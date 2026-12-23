@@ -23,6 +23,8 @@ describe('draft', () => {
     ['1,00,000', '100,000'],
     ['0', '0'],
     ['12a', '12a'],
+    ['4500,50', '4500,50'],
+    ['12,80', '1,280'],
     ['-5', '-5'],
     ['', ''],
   ])('groups %j as %j', (typed, shown) => {
@@ -38,6 +40,12 @@ describe('draft', () => {
     expect(quickErrors(EMPTY_DRAFT).map((error) => error.path)).toEqual(
       Object.keys(EMPTY_DRAFT).filter((name) => name !== 'termYears'),
     );
+  });
+
+  it('questions a decimal comma instead of reading it as thousands', () => {
+    expect(quickErrors({ ...couple, livingMonthly: '4500,50' }).map((error) => error.path)).toEqual([
+      'livingMonthly',
+    ]);
   });
 
   it('accepts every sample', () => {

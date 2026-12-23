@@ -1,5 +1,5 @@
 import type { LenderRule, SaveLenderRequest } from '@api/contracts';
-import { type FieldInfo, groupThousands } from './draft';
+import { type FieldInfo, clean, groupThousands } from './draft';
 import { formatMoney, formatPercent } from './format';
 
 /** What the lender form holds: exactly what was typed. */
@@ -72,9 +72,33 @@ export const toLenderDraft = (rule: LenderRule): LenderDraft => ({
   maxDtiMultiple: rule.maxDtiMultiple,
 });
 
-/** Removes the symbols people type. The API checks the rest. */
+/** Removes the symbols people type. The API checks the rest, including a comma in a percentage. */
 export function toLenderRequest(draft: LenderDraft, rulesVersion: string): SaveLenderRequest {
-  const clean = (text: string) => text.replace(/[$,%×\s]/g, '');
-  const numbers = LENDER_FIELDS.map(({ name }) => [name, clean(draft[name])] as const);
+  const numbers = LENDER_FIELDS.map(({ name, money }) => {
+    const text = money ? clean(draft[name]) : draft[name].replace(/[%×\s]/g, '');
+    return [name, text] as const;
+  });
   return { ...draft, ...Object.fromEntries(numbers), rulesVersion };
+}
+
+/** The form is open for an existing lender, or for a new one when `original` is null. */
+export interface Editing {
+  original: LenderRule | null;
+  draft: LenderDraft;
+}
+
+/** Decides what the form shows after someone else's change, so theirs is never overwritten unseen. */
+export function afterConflict(
+  editing: Editing,
+  latest: readonly LenderRule[],
+): { editing: Editing | null; message: string | null } {
+  const { original } = editing;
+  if (!original) return { editing, message: null };
+  const theirs = latest.find((rule) => rule.key === original.key);
+  if (!theirs) return { editing: null, message: `Someone else removed ${original.name}.` };
+  if (JSON.stringify(theirs) === JSON.stringify(original)) return { editing, message: null };
+  return {
+    editing: { original: theirs, draft: toLenderDraft(theirs) },
+    message: `Someone else changed ${original.name}, so your change was not saved. The form now shows their version.`,
+  };
 }
