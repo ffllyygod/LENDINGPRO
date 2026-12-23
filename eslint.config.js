@@ -4,7 +4,14 @@ import nextVitals from 'eslint-config-next/core-web-vitals';
 import tseslint from 'typescript-eslint';
 
 export default defineConfig(
-  globalIgnores(['**/dist/', '**/.next/', '**/generated/', '**/coverage/', '**/next-env.d.ts']),
+  globalIgnores([
+    '**/dist/',
+    '**/.next/',
+    '**/.vercel/',
+    '**/generated/',
+    '**/coverage/',
+    '**/next-env.d.ts',
+  ]),
   eslint.configs.recommended,
   {
     files: ['apps/api/**/*.ts'],

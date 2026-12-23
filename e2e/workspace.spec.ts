@@ -19,7 +19,7 @@ async function problems(page: Page) {
   return violations.flatMap(({ id, nodes }) => nodes.map((node) => `${id}: ${node.html.slice(0, 120)}`));
 }
 
-test('compares case 2 and explains lender B', async ({ page }) => {
+test('compares case 2 and explains lender B', { tag: '@smoke' }, async ({ page }) => {
   await loadCouple(page);
   await expect(row(page, /^Maximum/).getByRole('cell')).toHaveText([
     /\$935,000Equal highest/,
@@ -48,7 +48,7 @@ test('moves focus to the results, using the keyboard only', async ({ page }) => 
   await expect(page.getByRole('heading', { name: /\$935,000/ })).toBeFocused();
 });
 
-test('saves, survives a reload, reopens, edits and recalculates', async ({ page }) => {
+test('saves, survives a reload, reopens, edits and recalculates', { tag: '@smoke' }, async ({ page }) => {
   await loadCouple(page);
   await page.getByLabel('Scenario name').fill('Smith family');
   await save(page).click();
@@ -174,7 +174,7 @@ test('says so when the server is slow to wake', async ({ page }) => {
 test.describe('on a 360px phone', () => {
   test.use({ viewport: { width: 360, height: 740 } });
 
-  test('shows all three amounts together without sideways scrolling', async ({ page }) => {
+  test('shows all three amounts together without sideways scrolling', { tag: '@smoke' }, async ({ page }) => {
     await loadCouple(page);
     const amounts = page.getByRole('listitem').getByText(/^\$9\d\d,000$/);
     await expect(amounts).toHaveText(['$935,000', '$926,000', '$935,000']);
