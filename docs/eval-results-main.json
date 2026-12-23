@@ -1,0 +1,14 @@
+{
+  "set": "main",
+  "date": "2026-12-23T11:42:25.104Z",
+  "promptVersion": "ask-2",
+  "models": [
+    "NVIDIA private/nvidia/nemotron-3.5-super-120b-a12b",
+    "OpenRouter nvidia/nemotron-3.5-lightning:free"
+  ],
+  "passed": 10,
+  "total": 10,
+  "medianMs": 1617,
+  "slowestMs": 8534,
+  "failures": []
+}

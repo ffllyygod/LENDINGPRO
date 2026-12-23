@@ -2,6 +2,17 @@
 
 **Owner requirement A3.** Support two OpenRouter credentials and two NVIDIA hosted API credentials. Free-tier inference only. Automatically select the next eligible route on failure. Rate-limit incoming questions and outgoing requests. Keep this in the NestJS assistant module. This document is a plan. No keys have been installed or endpoints tested.
 
+## As built (23 December 2026)
+
+This section describes the code. Where it differs from the plan below, this section is right.
+
+- NVIDIA goes first and OpenRouter second. Defaults are `nvidia/nemotron-3.5-super-vl-120b-a12b` and `nvidia/nemotron-3.5-lightning:free`. The Nemotron 3 Super named below is not in the live catalogue.
+- Model reasoning is switched off. Replies take about 1 second instead of 4 to 17.
+- **NVIDIA answers a wrong or revoked key with 403.** The code treats that as a rejected key. OpenRouter uses 403 for refused content, so there it still stops.
+- OpenRouter models must end in `:free`, checked at startup. Requests also set a maximum price of zero.
+- There is no `SESSION_SECRET`. The cookie is already 256 random bits and only its digest is used, so signing it adds nothing. Limits and timeouts are constants in the code rather than environment variables.
+- Every provider call logs one JSON line, named after the OpenTelemetry conventions for generative AI.
+
 ## What the owner needs
 
 1. A PostgreSQL connection URL, local or hosted. Generate a separate random session secret locally if using the signed cookie below. Use synthetic demo data.
