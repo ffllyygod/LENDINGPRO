@@ -19,9 +19,15 @@
 | A curly quote in the password looked like a lost connection, and a hidden character in a name looked like a database fault | Both get the right message |
 | Saving had no limit | 30 saves a minute for each address |
 
-**Proof** — 254 API unit, 96 integration, 27 web unit and 32 browser tests pass. The 11 new API tests failed before the fixes. The prompt changed, so both evaluations ran again with real models: 10/10 and 26/26 with prompt ask-3.
+**Proof** — 254 API unit, 101 integration, 27 web unit and 32 browser tests pass. The 11 new API tests failed before the fixes. The prompt changed, so both evaluations ran again with real models: 10/10 and 26/26 with prompt ask-3.
 
 **Side effect** — The rounding fix changes the calculator version. Scenarios saved earlier will ask to be calculated again. Their saved amounts are unchanged.
+
+## Admin password, changed by the owner
+
+The first release of the admin screen did not start. The likely cause is that the saved password was shorter than the 16 characters the API asked for. That is not confirmed, because the hosting logs were not checked. The website kept running on the previous version.
+
+The owner chose a shorter password, so the minimum is now 8. Entry 009 says length is the real protection. With 8 characters that is weaker, so wrong guesses are now also limited to 30 a minute across all visitors. **Trade-off** — someone guessing can lock the real admin out for up to a minute at a time.
 
 ## For you to learn
 

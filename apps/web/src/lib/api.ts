@@ -41,7 +41,7 @@ async function call<T>(
   { cancel, password }: Options = {},
 ): Promise<T> {
   // Browsers refuse to send other characters in a header, and no password has them.
-  if (password !== undefined && !/^[\x21-\x7e]*$/.test(password)) {
+  if (password !== undefined && !/^[\x20-\x7e]*$/.test(password)) {
     throw new ApiFailure('wrong_password', 'That password is not right.');
   }
   let response: Response;
