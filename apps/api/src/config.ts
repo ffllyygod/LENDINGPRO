@@ -18,6 +18,14 @@ const envSchema = z.object({
   /** Commit being served. Render sets this, and the deploy job waits for it. */
   RENDER_GIT_COMMIT: z.string().default('local'),
 
+  // Optional too. Without it, nobody can change lender rules through the app.
+  ADMIN_PASSWORD: optionalSecret.refine(
+    (value) => value === undefined || /^[\x21-\x7e]{16,128}$/.test(value),
+    {
+      error: 'must be 16 to 128 letters, numbers or symbols, without spaces',
+    },
+  ),
+
   // The assistant is optional. Without a key it is off, and everything else works.
   NVIDIA_API_KEY_1: optionalSecret,
   NVIDIA_API_KEY_2: optionalSecret,

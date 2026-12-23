@@ -17,7 +17,7 @@ import {
 } from './provider-router.ts';
 import type { ToolCall } from './provider-client.ts';
 import { asksForAdvice, borrowingGoal, numberMentions } from './question.ts';
-import { RateLimit } from './rate-limit.ts';
+import { RateLimit } from '../common/rate-limit.ts';
 import { resolveChanges } from './resolve-changes.ts';
 import {
   CALCULATE,
@@ -216,8 +216,8 @@ function unknownLender(question: string, { rules }: RuleSet): string | null {
   const named = [...question.matchAll(/\blender ((?!I\b)[a-z0-9])\b(?!['’])/gi)].map((match) =>
     match[1]!.toUpperCase(),
   );
-  const known = rules.map((rule) => rule.key);
-  if (named.every((key) => known.includes(key))) return null;
+  const names = rules.map((rule) => rule.name.toUpperCase());
+  if (named.every((letter) => names.includes(`LENDER ${letter}`))) return null;
   return new Intl.ListFormat('en-AU').format(rules.map((rule) => rule.name));
 }
 

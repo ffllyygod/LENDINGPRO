@@ -1,5 +1,6 @@
 import { Body, Controller, HttpCode, HttpStatus, Inject, Post, Req, Res, UseGuards } from '@nestjs/common';
 import type { Request, Response } from 'express';
+import { clientAddress } from '../common/client-address.ts';
 import { OriginGuard } from '../common/origin.guard.ts';
 import { ensureOwner } from '../common/session.ts';
 import { ZodPipe } from '../common/zod.pipe.ts';
@@ -27,21 +28,14 @@ export class AssistantController {
     const gone = new AbortController();
     response.on('close', () => gone.abort());
     try {
-      return await this.assistant.ask(body, { session, address: addressOf(request), signal: gone.signal });
+      return await this.assistant.ask(body, {
+        session,
+        address: clientAddress(request),
+        signal: gone.signal,
+      });
     } catch (error) {
       if (error instanceof TooManyQuestions) response.setHeader('Retry-After', error.retryAfterSeconds);
       throw error;
     }
   }
-}
-
-/**
- * Vercel puts the visitor's address first. Someone calling the API directly can
- * fake it, so this only slows casual abuse. The cap on requests to each
- * provider is what protects the free allowance.
- */
-function addressOf(request: Request): string {
-  const forwarded = request.headers['x-forwarded-for'];
-  const first = (Array.isArray(forwarded) ? forwarded[0] : forwarded)?.split(',')[0]?.trim();
-  return (first || request.socket.remoteAddress || 'unknown').slice(0, 64);
 }

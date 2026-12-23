@@ -393,8 +393,11 @@ export function Workspace() {
 
         <footer className="mt-16 border-t border-line py-8 text-sm text-muted">
           <p className="max-w-prose">
-            Estimates only, using made-up lender rules. This is not a loan approval or financial advice.
-            Please don&rsquo;t enter real client details.
+            Estimates only, using{' '}
+            <a href="/lenders" target="_blank" className="link">
+              made-up lender rules<span className="sr-only"> (opens in a new tab)</span>
+            </a>
+            . This is not a loan approval or financial advice. Please don&rsquo;t enter real client details.
           </p>
         </footer>
 
