@@ -80,7 +80,7 @@ In `apps/api/.env`, add an NVIDIA or OpenRouter key for the assistant and an `AD
 | A saved scenario keeps its rules and results | It reopens exactly as the client saw it | Rules are stored more than once |
 | No accounts. A random cookie owns saved scenarios | Accounts are outside the brief | Clearing cookies loses them |
 
-**Hosting:** The web app and the API are two Vercel projects, and the database is on Neon. The API runs in Singapore, next to the database. It started on Render, where the free server fell asleep and Render's protection then blocked the visitors who would have woken it. The Docker image is still built and tested on every pull request, so the API can move to any host that runs containers.
+**Why the API moved from Render to Vercel:** Render's free server sleeps after 15 minutes. I added a cron job to keep it awake, but Cloudflare, which protects Render, blocked the pings. It also blocked visitors while the server slept, so the calculator went down twice. On Vercel the API starts when a request arrives, so it needs no pings. It runs in Singapore, next to the Neon database. The Docker image is still built and tested on every pull request, so the API can move again.
 
 If no AI provider answers within 15 seconds, the chat says so and everything else keeps working. Each AI call logs its prompt version, tools, time, tokens and cost, never the question or keys.
 

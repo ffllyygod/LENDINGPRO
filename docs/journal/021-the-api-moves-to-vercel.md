@@ -2,7 +2,7 @@
 
 **Goal** — The live site must work whenever a reviewer opens it.
 
-**What happened** — On 24 December the calculator was down twice. Render's free server had fallen asleep. Requests from the web app then got "429 Too Many Requests" from the Cloudflare protection in front of Render, so visitors could not wake it. A ping from GitHub's network could, and the site then worked at once. GitHub had started one scheduled ping in eight hours, and cron-job.org had not kept the server awake.
+**What happened** — On 24 December the calculator was down twice. Render's free server had fallen asleep. Requests from the web app then got "429 Too Many Requests" from the Cloudflare protection in front of Render, so visitors could not wake it. A ping from GitHub's network could, and the site then worked at once. GitHub had started one scheduled ping in eight hours, and the owner found that Cloudflare had blocked the cron-job.org pings too.
 
 **Decision** — Move the API to its own Vercel project instead of adding more pings. A ping that fails once would leave the site broken again. The owner approved the move. The keep-awake script and schedule from entry 020 are removed.
 
