@@ -1,8 +1,8 @@
 import type { Request } from 'express';
 
 /**
- * Vercel puts the visitor's address first. Someone calling the API directly can
- * fake it, so limits based on this only slow casual abuse.
+ * Vercel sets this header itself, so visitors cannot fake it there. On another
+ * host they could, so limits based on it only slow casual abuse.
  */
 export function clientAddress(request: Request): string {
   const forwarded = request.headers['x-forwarded-for'];

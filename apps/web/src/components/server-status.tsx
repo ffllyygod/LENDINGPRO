@@ -5,7 +5,7 @@ import { api } from '@/lib/api';
 
 type Status = 'checking' | 'waking' | 'ready' | 'down';
 
-/** The free host sleeps when idle. Say so, instead of leaving people guessing. */
+/** The free host pauses when idle. Say so, instead of leaving people guessing. */
 export function ServerStatus() {
   const [status, setStatus] = useState<Status>('checking');
   const [attempt, setAttempt] = useState(0);
@@ -30,7 +30,7 @@ export function ServerStatus() {
     <div role="status">
       {status === 'waking' && (
         <p className="mb-6 bg-amber-wash px-5 py-3 text-amber">
-          The calculator is starting up. This can take about a minute after a quiet spell. You can fill in the
+          The calculator is starting up. This can take a few seconds after a quiet spell. You can fill in the
           form now.
         </p>
       )}

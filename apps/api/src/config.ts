@@ -15,8 +15,8 @@ const envSchema = z.object({
     protocol: /^https?$/,
     error: 'must be the web app origin, such as http://localhost:3000',
   }),
-  /** Commit being served. Render sets this, and the deploy job waits for it. */
-  RENDER_GIT_COMMIT: z.string().default('local'),
+  /** Commit being served. The deploy job sets this and then checks for it. */
+  GIT_COMMIT: z.string().default('local'),
 
   // Optional too. Without it, nobody can change lender rules through the app.
   ADMIN_PASSWORD: optionalSecret.refine(

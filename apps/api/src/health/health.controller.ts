@@ -18,7 +18,7 @@ export class HealthController {
     } catch (error) {
       throw ApiException.databaseUnavailable(error);
     }
-    return { status: 'ok', commit: this.config.RENDER_GIT_COMMIT };
+    return { status: 'ok', commit: this.config.GIT_COMMIT };
   }
 
   /** Only says that the server runs. Pings use it, so that they do not keep the database awake. */

@@ -36,7 +36,7 @@ This describes the code as built. The first plan is in this file's Git history.
 | `POST /api/lenders/draft` | Turns a description into a filled-in form. Saves nothing. Needs the password |
 | `POST /api/lenders/history/:id/undo` | Undoes one change. Needs the password |
 | `GET /api/health` | Checks the database and reports the running commit |
-| `GET /api/health/live` | Only says that the server runs. `scripts/keep-awake.sh` pings it, so that the free host does not sleep |
+| `GET /api/health/live` | Only says that the server runs. Docker's health check uses it, so that it does not keep the database awake |
 
 Errors have a code, a plain message and, for bad input, the path of each field. 400 is bad input, 401 a wrong password, 404 not found or not yours, 409 a conflict, 429 too many requests, 503 or 504 an unavailable service.
 
@@ -45,8 +45,10 @@ Errors have a code, a plain message and, for bad input, the path of each field. 
 GitHub Actions runs formatting, lint, types, unit, integration and browser tests, and the Docker image on each pull request. A merge to `main` then:
 
 1. applies migrations and adds any missing seed lender, without overwriting changes
-2. releases the API to Render and waits until it reports the new commit
-3. releases the web app to Vercel
+2. releases the API to its own Vercel project and checks that it reports the new commit
+3. releases the web app to Vercel, pointed at that API
 4. checks the live site in a browser, and asks the live assistant one question
 
 A failed step stops the release. Migrations must work with the previous version of the API, because it keeps running until the new one is ready.
+
+The API has two ways in, and both run the same compiled app. `src/main.ts` listens on a port, for Docker and local use. `api/index.js` hands the app to Vercel and closes idle database connections before Vercel pauses it.
