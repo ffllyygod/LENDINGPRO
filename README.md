@@ -6,7 +6,7 @@ A borrowing power calculator for mortgage brokers. Enter a client's details once
 
 ![Three lenders compared, with an answered question about a lower credit card limit](docs/images/comparison.png)
 
-It runs on free hosting, which sleeps when nobody uses it. Regular pings keep it awake, but if it does sleep, the first calculation can take about a minute. The assistant uses free AI services. If it is busy, try again shortly.
+It runs on free hosting, so the first calculation after a quiet spell can take a few seconds. The assistant uses free AI services. If it is busy, try again shortly.
 
 ## Try it in two minutes
 
@@ -80,7 +80,7 @@ In `apps/api/.env`, add an NVIDIA or OpenRouter key for the assistant and an `AD
 | A saved scenario keeps its rules and results | It reopens exactly as the client saw it | Rules are stored more than once |
 | No accounts. A random cookie owns saved scenarios | Accounts are outside the brief | Clearing cookies loses them |
 
-**Keeping it awake:** Render's free plan sleeps after 15 minutes without a request. cron-job.org pings the API every 10 minutes, and a [GitHub Actions schedule](.github/workflows/keep-awake.yml) is the backup. The pings use an address that does not query the database, so the free database can still sleep.
+**Hosting:** The web app and the API are two Vercel projects, and the database is on Neon. The API runs in Singapore, next to the database. It started on Render, where the free server fell asleep and Render's protection then blocked the visitors who would have woken it. The Docker image is still built and tested on every pull request, so the API can move to any host that runs containers.
 
 If no AI provider answers within 15 seconds, the chat says so and everything else keeps working. Each AI call logs its prompt version, tools, time, tokens and cost, never the question or keys.
 
@@ -118,7 +118,7 @@ The [development journal](docs/journal) has the full story, including mistakes.
 
 - Not tested in Safari or Firefox, with a screen reader, or on a real phone.
 - If the model leaves out part of a question that has no number, the server cannot notice.
-- Saved scenarios cannot be deleted. Rate limits reset when the API restarts.
+- Saved scenarios cannot be deleted. Rate limits are kept in memory, so they reset when the API restarts, and each copy of the API counts separately.
 - There is no staging site or automatic rollback.
 - `npm audit` reports high-severity issues in Prisma's command-line tool, which runs only during releases. The fix needs Prisma 8.
 

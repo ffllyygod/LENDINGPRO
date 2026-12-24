@@ -29,7 +29,7 @@ export class ApiFailure extends Error {
 const isApiError = (body: unknown): body is ApiError =>
   typeof body === 'object' && body !== null && 'code' in body && 'message' in body;
 
-// The free host can take about a minute to wake, so requests wait longer than usual.
+// A free host can be slow to wake, so requests wait longer than usual.
 const TIMEOUT_MS = 90_000;
 /** While it wakes, the host may also answer for the API with one of these. */
 const HOST_ERRORS = [502, 503, 504];

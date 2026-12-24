@@ -138,10 +138,11 @@ jobs:
       url: ${{ env.WEB_URL }}
     env:
       WEB_URL: https://lendingpro-snowy.vercel.app
-      API_URL: https://lendingpro.onrender.com
-      # These identify the Vercel team and project. They grant no access.
+      API_URL: https://lendingpro-api.vercel.app
+      # These identify the Vercel team and projects. They grant no access.
       VERCEL_ORG_ID: team_HknuIaufM88OBs9Fd07ACVM9
-      VERCEL_PROJECT_ID: prj_dt0vdsUrSGJ9bni9smBNQ5CD0qU2
+      API_PROJECT_ID: prj_1YIBAgNBZdDQD0dHnLRuDJDwVVRB
+      WEB_PROJECT_ID: prj_dt0vdsUrSGJ9bni9smBNQ5CD0qU2
       VERCEL_CLI: vercel@59.11.7
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -158,22 +159,26 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: npm run db:migrate && npm run db:seed
 
-      - name: Start the API release for this commit
+      - name: Release the API
         env:
-          DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
-        run: curl --fail --silent --show-error --output /dev/null --request POST "${DEPLOY_HOOK}&ref=${GITHUB_SHA}"
-
-      # The old version keeps answering until the new one is ready, so wait for
-      # this exact commit rather than for any healthy reply.
-      - name: Wait for the API to run this commit
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_PROJECT_ID: ${{ env.API_PROJECT_ID }}
         run: |
-          for attempt in $(seq 1 90); do
-            health=$(curl --silent --max-time 10 "$API_URL/api/health" || true)
+          npx --yes "$VERCEL_CLI" pull --yes --environment=production --token="$VERCEL_TOKEN"
+          npx --yes "$VERCEL_CLI" build --prod --token="$VERCEL_TOKEN"
+          npx --yes "$VERCEL_CLI" deploy --prebuilt --prod --env GIT_COMMIT="$GITHUB_SHA" --token="$VERCEL_TOKEN"
+
+      # Wait for this exact commit rather than for any healthy reply, because the
+      # old version can keep answering for a moment.
+      - name: Check that the API runs this commit
+        run: |
+          for attempt in $(seq 1 12); do
+            health=$(curl --silent --max-time 20 "$API_URL/api/health" || true)
             if [[ "$health" == *"\"commit\":\"$GITHUB_SHA\""* ]]; then
               echo "Live after $attempt checks"
               exit 0
             fi
-            sleep 10
+            sleep 5
           done
           echo "::error::The API did not report commit $GITHUB_SHA. Last reply: ${health:0:200}"
           exit 1
@@ -181,6 +186,8 @@ jobs:
       - name: Release the web app
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_PROJECT_ID: ${{ env.WEB_PROJECT_ID }}
+          API_INTERNAL_URL: ${{ env.API_URL }}
         run: |
           npx --yes "$VERCEL_CLI" pull --yes --environment=production --token="$VERCEL_TOKEN"
           npx --yes "$VERCEL_CLI" build --prod --token="$VERCEL_TOKEN"
